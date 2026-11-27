@@ -5,14 +5,26 @@ import cors from "cors";
 import cookieParser from "cookie-parser";
 import { env } from "./config/env.js";
 import { createAuthRouter } from "./routes/auth.routes.js";
+import {
+  createAdminRouter,
+  createCommentRouter,
+  createDashboardRouter,
+  createProjectRouter,
+  createTaskRouter,
+} from "./routes/app.routes.js";
 import { errorHandler, notFound } from "./middleware/errorHandler.js";
-import { authController, requireAuth } from "./container.js";
+import { createRequestLogger } from "./middleware/requestLogger.js";
+import { adminController, authController, projectController, requireAuth, taskController } from "./container.js";
 
 export const app = express();
 
 // 1. CORS: the browser blocks requests from localhost:3000 to localhost:5000
 //    unless the API says it's allowed. credentials: true lets cookies travel along.
 app.use(cors({ origin: env.CLIENT_URL, credentials: true }));
+
+// Log every request (method, path, status, time, and who made it).
+// Colours only in development, so production logs stay plain text.
+app.use(createRequestLogger({ colors: !env.isProduction }));
 
 // 2. Parse JSON bodies into req.body (limit size to avoid huge payloads)
 app.use(express.json({ limit: "100kb" }));
@@ -27,6 +39,11 @@ app.get("/health", (_req, res) => {
 
 // 4. Routes
 app.use("/auth", createAuthRouter(authController, requireAuth));
+app.use("/projects", createProjectRouter(projectController, requireAuth));
+app.use("/tasks", createTaskRouter(taskController, requireAuth));
+app.use("/comments", createCommentRouter(taskController, requireAuth));
+app.use("/dashboard", createDashboardRouter(taskController, requireAuth));
+app.use("/admin", createAdminRouter(adminController, requireAuth));
 
 // 5. Nothing matched -> 404
 app.use(notFound);

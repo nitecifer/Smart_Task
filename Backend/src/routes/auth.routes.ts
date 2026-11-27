@@ -9,7 +9,12 @@ export function createAuthRouter(controller: AuthController, requireAuth: Reques
   router.post("/signup", controller.signup);
   router.post("/login", controller.login);
   router.post("/logout", controller.logout);
+  router.post("/forgot-password", controller.forgotPassword);
+  router.post("/reset-password", controller.resetPassword);
   router.get("/me", requireAuth, controller.me); // requireAuth runs first
+  router.patch("/me", requireAuth, controller.updateMe);
+  router.get("/me/activity", requireAuth, controller.activity);
+  router.post("/change-password", requireAuth, controller.changePassword);
 
   return router;
 }

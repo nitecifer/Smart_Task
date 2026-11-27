@@ -3,8 +3,14 @@ export interface TokenPayload {
   userId: string;
 }
 
+// What a verified token tells us. issuedAt (seconds since 1970) lets
+// requireAuth reject tokens created before the password last changed.
+export interface VerifiedToken extends TokenPayload {
+  issuedAt: number;
+}
+
 export interface ITokenService {
   sign(payload: TokenPayload): string;
   /** Returns the payload, or throws if the token is invalid/expired. */
-  verify(token: string): TokenPayload;
+  verify(token: string): VerifiedToken;
 }

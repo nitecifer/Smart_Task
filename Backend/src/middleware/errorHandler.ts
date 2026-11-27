@@ -22,7 +22,9 @@ export function errorHandler(err: unknown, _req: Request, res: Response, _next: 
 
   // 2. Errors we threw on purpose (AppError) -> use their status code
   if (err instanceof AppError) {
-    return res.status(err.statusCode).json({ success: false, message: err.message });
+    return res
+      .status(err.statusCode)
+      .json({ success: false, message: err.message, ...(err.errors ? { errors: err.errors } : {}) });
   }
 
   // 3. Anything else is a bug/unexpected -> log it, but don't leak details to the user

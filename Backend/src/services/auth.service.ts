@@ -9,7 +9,7 @@ import type { IUserRepository } from "../interfaces/IUserRepository.js";
 import type { IPasswordHasher } from "../interfaces/IPasswordHasher.js";
 import type { ITokenService } from "../interfaces/ITokenService.js";
 import { toPublicUser, type PublicUser } from "../types/user.types.js";
-import { ConflictError, UnauthorizedError } from "../utils/AppError.js";
+import { BadRequestError, ConflictError, ForbiddenError, UnauthorizedError } from "../utils/AppError.js";
 
 export interface SignupInput {
   name: string;
@@ -42,6 +42,8 @@ export class AuthService {
     }
 
     const passwordHash = await this.hasher.hash(password);
+    // No role is passed in: the database gives every new account MEMBER.
+    // Signup must never let someone choose their own role.
     const user = await this.users.create({ name, email, passwordHash });
 
     // Log the user in straight away after signing up
@@ -58,13 +60,47 @@ export class AuthService {
       throw new UnauthorizedError("Invalid email or password");
     }
 
+    // Checked only after the password matched, so this reveals nothing to a stranger.
+    if (!user.isActive) {
+      throw new ForbiddenError("This account has been deactivated. Contact an administrator.");
+    }
+
     return { user: toPublicUser(user), token: this.tokens.sign({ userId: user.id }) };
+  }
+
+  // PRD 4.7: people can change their display name, but not their email.
+  async updateProfile(userId: string, name: string): Promise<PublicUser> {
+    await this.getCurrentUser(userId); // must still exist and be active
+    return toPublicUser(await this.users.updateName(userId, name));
+  }
+
+  // PRD 4.7: change the password only after checking the current one.
+  // Saving it sets passwordChangedAt, which signs out every other session;
+  // we return a fresh token so the person stays signed in on this device.
+  async changePassword(userId: string, currentPassword: string, newPassword: string): Promise<AuthResult> {
+    const user = await this.users.findById(userId);
+    if (!user || !user.isActive) throw new UnauthorizedError();
+
+    const currentOk = await this.hasher.compare(currentPassword, user.passwordHash);
+    if (!currentOk) {
+      throw new BadRequestError("Your current password is incorrect", { currentPassword: "Your current password is incorrect" });
+    }
+    if (await this.hasher.compare(newPassword, user.passwordHash)) {
+      throw new BadRequestError("Choose a password you aren't already using", { newPassword: "Choose a password you aren't already using" });
+    }
+
+    const updated = await this.users.updatePassword(userId, await this.hasher.hash(newPassword));
+    return { user: toPublicUser(updated), token: this.tokens.sign({ userId }) };
+  }
+
+  async activity(userId: string) {
+    return this.users.activityStats(userId);
   }
 
   async getCurrentUser(userId: string): Promise<PublicUser> {
     const user = await this.users.findById(userId);
-    if (!user) {
-      // Token was valid, but the user has since been deleted
+    if (!user || !user.isActive) {
+      // Token was valid, but the user has since been deleted or deactivated
       throw new UnauthorizedError();
     }
     return toPublicUser(user);

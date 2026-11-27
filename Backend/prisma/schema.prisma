@@ -11,13 +11,129 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+// The four roles from section 4.8 of the PRD.
+// Every user has exactly one. New signups get MEMBER.
+enum Role {
+  ADMIN
+  TEAM_LEAD
+  MEMBER
+  VIEWER
+}
+
+enum TaskStatus {
+  TODO
+  IN_PROGRESS
+  COMPLETED
+}
+
+enum TaskPriority {
+  LOW
+  MEDIUM
+  HIGH
+}
+
 model User {
   id           String   @id @default(uuid()) // unique random ID
   name         String
   email        String   @unique              // no two users can share an email
   passwordHash String                        // we NEVER store the real password
+  role         Role     @default(MEMBER)
+  isActive     Boolean  @default(true)       // deactivated users can't log in
+  // Set when the password changes. Login tokens issued before this are rejected,
+  // so a password reset signs the account out everywhere.
+  passwordChangedAt DateTime?
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
-  // Project, Task and Comment models will be added in Week 3.
+  passwordResets PasswordResetToken[]
+  ownedProjects Project[]       @relation("ProjectOwner")
+  memberships   ProjectMember[]
+  createdTasks  Task[]          @relation("TaskCreator")
+  assignedTasks Task[]          @relation("TaskAssignee")
+  comments      Comment[]
+}
+
+// One "forgot password" link. We store only a SHA-256 hash of the token,
+// so someone who reads the database can't use the links in it.
+model PasswordResetToken {
+  id        String    @id @default(uuid())
+  userId    String
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?                       // set once used; a link works only once
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model Project {
+  id          String   @id @default(uuid())
+  name        String
+  description String?
+  color       String?                        // optional, e.g. "#2f6fdb"
+  archived    Boolean  @default(false)
+  ownerId     String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  owner   User            @relation("ProjectOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  members ProjectMember[]
+  tasks   Task[]
+
+  @@index([ownerId])
+}
+
+// Links a user to a project they don't own, so they can see it.
+// What they can DO there still depends on their role (a VIEWER only reads).
+model ProjectMember {
+  id        String   @id @default(uuid())
+  projectId String
+  userId    String
+  createdAt DateTime @default(now())
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, userId]) // a user is added to a project at most once
+  @@index([userId])
+}
+
+model Task {
+  id          String       @id @default(uuid())
+  title       String
+  description String?
+  status      TaskStatus   @default(TODO)
+  priority    TaskPriority @default(MEDIUM)
+  dueDate     DateTime?
+  projectId   String?                       // optional: a task can be personal
+  userId      String                        // who created it
+  assigneeId  String?                       // who it's assigned to (set by a Team Lead or Admin)
+  completedAt DateTime?                     // when it last moved to COMPLETED (for "completed this week")
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  project  Project?  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  creator  User      @relation("TaskCreator", fields: [userId], references: [id], onDelete: Cascade)
+  assignee User?     @relation("TaskAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
+  comments Comment[]
+
+  @@index([projectId])
+  @@index([userId])
+  @@index([assigneeId])
+}
+
+model Comment {
+  id        String   @id @default(uuid())
+  body      String
+  taskId    String
+  userId    String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  task   Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  author User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([taskId])
 }

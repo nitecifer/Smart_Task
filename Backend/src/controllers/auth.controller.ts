@@ -9,12 +9,40 @@
 // errorHandler, so no try/catch is needed.
 import type { Request, Response } from "express";
 import type { AuthService } from "../services/auth.service.js";
-import { loginSchema, signupSchema } from "../validators/auth.validators.js";
+import type { PasswordResetService } from "../services/password-reset.service.js";
+import {
+  changePasswordSchema,
+  forgotPasswordSchema,
+  loginSchema,
+  resetPasswordSchema,
+  signupSchema,
+  updateProfileSchema,
+} from "../validators/auth.validators.js";
 import { AUTH_COOKIE_NAME, authCookieOptions, clearAuthCookieOptions } from "../config/cookie.js";
 import { UnauthorizedError } from "../utils/AppError.js";
 
 export class AuthController {
-  constructor(private readonly authService: AuthService) {}
+  constructor(
+    private readonly authService: AuthService,
+    private readonly passwordReset: PasswordResetService,
+  ) {}
+
+  // POST /auth/forgot-password  { email }
+  // Always the same answer, so it can't reveal which emails have accounts.
+  forgotPassword = async (req: Request, res: Response) => {
+    const { email } = forgotPasswordSchema.parse(req.body);
+    await this.passwordReset.requestReset(email);
+    res.json({ success: true, message: "If an account uses that email, we've sent a link to reset the password." });
+  };
+
+  // POST /auth/reset-password  { token, password }
+  resetPassword = async (req: Request, res: Response) => {
+    const { token, password } = resetPasswordSchema.parse(req.body);
+    await this.passwordReset.resetPassword(token, password);
+    // Any cookie this browser holds is now invalid, so clear it too.
+    res.clearCookie(AUTH_COOKIE_NAME, clearAuthCookieOptions);
+    res.json({ success: true, message: "Your password has been reset. Sign in with your new password." });
+  };
 
   // Methods are arrow functions so "this" still works when Express calls them.
 
@@ -40,6 +68,30 @@ export class AuthController {
   logout = async (_req: Request, res: Response) => {
     res.clearCookie(AUTH_COOKIE_NAME, clearAuthCookieOptions);
     res.json({ success: true, message: "Logged out" });
+  };
+
+  // PATCH /auth/me  { name }
+  updateMe = async (req: Request, res: Response) => {
+    if (!req.userId) throw new UnauthorizedError();
+    const { name } = updateProfileSchema.parse(req.body);
+    const user = await this.authService.updateProfile(req.userId, name);
+    res.json({ success: true, data: { user } });
+  };
+
+  // POST /auth/change-password  { currentPassword, newPassword }
+  // Other devices are signed out; this one gets a fresh cookie.
+  changePassword = async (req: Request, res: Response) => {
+    if (!req.userId) throw new UnauthorizedError();
+    const { currentPassword, newPassword } = changePasswordSchema.parse(req.body);
+    const { user, token } = await this.authService.changePassword(req.userId, currentPassword, newPassword);
+    res.cookie(AUTH_COOKIE_NAME, token, authCookieOptions);
+    res.json({ success: true, data: { user }, message: "Password changed. Other devices have been signed out." });
+  };
+
+  // GET /auth/me/activity
+  activity = async (req: Request, res: Response) => {
+    if (!req.userId) throw new UnauthorizedError();
+    res.json({ success: true, data: { stats: await this.authService.activity(req.userId) } });
   };
 
   // GET /auth/me  (requireAuth runs first and sets req.userId)

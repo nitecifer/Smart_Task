@@ -1,34 +1,65 @@
 // "Bouncer" middleware: put it in front of any route that needs a logged-in user.
-// It reads the token cookie, verifies it, and attaches the user's id to req.userId.
+// It reads the token cookie, verifies it, then loads the user from the database
+// and attaches who they are (req.actor) for the route handlers.
 //
-// It's a factory: you give it a token service and it returns the middleware.
-// So it depends on the ITokenService interface, not on JWT directly.
+// Why load the user every time instead of trusting the token?
+// The token only says "this is user X". Their ROLE and whether they're still
+// ACTIVE can change after the token was issued (an Admin demotes or deactivates
+// them), and those changes must apply on the very next request.
+//
+// It's a factory: you give it the services it needs and it returns the middleware.
+// So it depends on interfaces, not on JWT or Prisma directly.
 import type { Request, Response, NextFunction, RequestHandler } from "express";
 import type { ITokenService } from "../interfaces/ITokenService.js";
+import type { IUserRepository } from "../interfaces/IUserRepository.js";
 import { AUTH_COOKIE_NAME } from "../config/cookie.js";
+import type { Actor } from "../types/user.types.js";
 import { UnauthorizedError } from "../utils/AppError.js";
 
-// Tell TypeScript that Request objects can have a userId property.
+// Tell TypeScript that Request objects can carry the signed-in user.
 declare global {
   namespace Express {
     interface Request {
       userId?: string;
+      actor?: Actor;
     }
   }
 }
 
-export function createRequireAuth(tokens: ITokenService): RequestHandler {
-  return (req: Request, _res: Response, next: NextFunction) => {
+export function createRequireAuth(tokens: ITokenService, users: IUserRepository): RequestHandler {
+  return async (req: Request, _res: Response, next: NextFunction) => {
     const token = req.cookies?.[AUTH_COOKIE_NAME];
     if (!token) {
       return next(new UnauthorizedError());
     }
 
+    let userId: string;
+    let issuedAt: number;
     try {
-      req.userId = tokens.verify(token).userId;
-      next(); // all good -> continue to the route handler
+      ({ userId, issuedAt } = tokens.verify(token));
     } catch {
-      next(new UnauthorizedError("Session expired or invalid, please log in again"));
+      return next(new UnauthorizedError("Session expired or invalid, please log in again"));
     }
+
+    const user = await users.findById(userId);
+    if (!user || !user.isActive) {
+      return next(new UnauthorizedError("Your session is no longer valid, please log in again"));
+    }
+
+    // A password reset ends every session that started before it.
+    // (JWT times are whole seconds, so compare in seconds.)
+    if (user.passwordChangedAt && issuedAt < Math.floor(user.passwordChangedAt.getTime() / 1000)) {
+      return next(new UnauthorizedError("Your password was changed, please log in again"));
+    }
+
+    req.userId = user.id;
+    req.actor = { id: user.id, role: user.role };
+    next(); // all good -> continue to the route handler
   };
+}
+
+// Use after requireAuth in a controller to get the actor with the right type.
+export function getActor(req: Request): Actor {
+  if (!req.actor) throw new UnauthorizedError();
+  return req.actor;
 }

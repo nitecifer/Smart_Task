@@ -10,7 +10,8 @@
     "typecheck": "tsc --noEmit",
     "db:up": "docker compose up -d",
     "db:migrate": "prisma migrate dev",
-    "db:studio": "prisma studio"
+    "db:studio": "prisma studio",
+    "set-role": "tsx src/scripts/set-role.ts"
   },
   "keywords": [],
   "type": "commonjs",
