@@ -15,6 +15,7 @@ import {
 import type {
   ProjectRecord,
   TaskFilters,
+  TaskQuery,
   TaskPriority,
   TaskRecord,
   TaskStatus,
@@ -40,6 +41,42 @@ const DASHBOARD_PROJECT_LIMIT = 8;
 const DASHBOARD_TODAY_LIMIT = 8;
 const DASHBOARD_WORKLOAD_LIMIT = 6;
 const DAY_MS = 24 * 60 * 60 * 1000;
+
+// Turns the API's friendly filters into plain conditions:
+// assignee "me" → your id, "none" → unassigned; due "overdue" → before today
+// and not completed; "today"/"week" → a date range; "none" → no due date.
+function toTaskQuery(actor: Actor, f: TaskFilters, now = new Date()): TaskQuery {
+  const today = startOfTodayUtc(now);
+  const q: TaskQuery = {
+    q: f.q,
+    status: f.status,
+    priority: f.priority,
+    dueLte: f.dueBefore,
+    dueGte: f.dueAfter,
+    page: f.page,
+    pageSize: f.pageSize,
+  };
+  if (f.projectId) q.projectId = f.projectId === "none" ? null : f.projectId;
+  if (f.assignee) q.assigneeId = f.assignee === "me" ? actor.id : f.assignee === "none" ? null : f.assignee;
+  switch (f.due) {
+    case "overdue":
+      q.dueLt = today;
+      q.notCompleted = true;
+      break;
+    case "today":
+      q.dueGte = today;
+      q.dueLt = new Date(today.getTime() + DAY_MS);
+      break;
+    case "week":
+      q.dueGte = today;
+      q.dueLt = new Date(today.getTime() + 7 * DAY_MS);
+      break;
+    case "none":
+      q.noDueDate = true;
+      break;
+  }
+  return q;
+}
 
 // Due dates are whole days stored as midnight UTC. A task is overdue once its
 // due day is over, so compare against the start of today (UTC).
@@ -89,7 +126,7 @@ export class TaskService {
   ) {}
 
   async list(actor: Actor, filters: TaskFilters) {
-    const { tasks, total } = await this.tasks.list(visibilityScope(actor), filters);
+    const { tasks, total } = await this.tasks.list(visibilityScope(actor), toTaskQuery(actor, filters));
     return { tasks: tasks.map((t) => toTaskDTO(t, actor)), total, page: filters.page, pageSize: filters.pageSize };
   }
 
@@ -101,7 +138,7 @@ export class TaskService {
     let project: ProjectRecord | null = null;
     if (input.projectId) {
       project = await this.projects.findById(input.projectId);
-      if (!project || !canViewProject(actor, projectContext(project))) {
+      if (!project || project.orgId !== actor.orgId || !canViewProject(actor, projectContext(project))) {
         throw new NotFoundError("Project not found");
       }
       if (project.archived) {
@@ -111,7 +148,7 @@ export class TaskService {
 
     const ctx = project ? projectContext(project) : null;
     if (!canCreateTaskIn(actor, ctx)) {
-      throw new ForbiddenError(actor.role === "VIEWER" ? "Viewers can't create tasks" : "You can't add tasks to this project");
+      throw new ForbiddenError(actor.role === "VIEWER" ? "Your role is read-only (User), so you can't create tasks" : "You can't add tasks to this project");
     }
 
     if (input.assigneeId) {
@@ -125,6 +162,7 @@ export class TaskService {
       ...input,
       projectId: project?.id ?? null,
       userId: actor.id,
+      orgId: actor.orgId,
       completedAt: input.status === "COMPLETED" ? new Date() : null,
     });
     return toTaskDTO(task, actor);
@@ -138,7 +176,7 @@ export class TaskService {
       throw new BadRequestError("This project is archived. Restore it before changing its tasks.");
     }
     if (!canEditTask(actor, ctx)) {
-      throw new ForbiddenError(actor.role === "VIEWER" ? "Viewers can't change tasks" : "You can't change this task");
+      throw new ForbiddenError(actor.role === "VIEWER" ? "Your role is read-only (User), so you can't change tasks" : "You can't change this task");
     }
 
     if (input.assigneeId !== undefined && input.assigneeId !== task.assigneeId) {
@@ -184,7 +222,7 @@ export class TaskService {
       this.tasks.recentlyUpdated(scope, DASHBOARD_LIST_SIZE),
       this.tasks.progressByProject(scope),
       this.projects.list(scope, { includeArchived: false }),
-      this.tasks.openAssignedTo(actor.id, DASHBOARD_LIST_SIZE),
+      this.tasks.openAssignedTo(actor.id, actor.orgId, DASHBOARD_LIST_SIZE),
       this.tasks.insights(scope, weekAgo, dayStart, dayEnd),
       this.tasks.dueBetween(scope, dayStart, dayEnd, DASHBOARD_TODAY_LIMIT),
       this.tasks.workload(scope, DASHBOARD_WORKLOAD_LIMIT),
@@ -218,7 +256,7 @@ export class TaskService {
   // 404 both for "doesn't exist" and "not yours to see".
   async loadVisible(actor: Actor, id: string): Promise<TaskRecord> {
     const task = await this.tasks.findById(id);
-    if (!task || !canViewTask(actor, taskContext(task))) {
+    if (!task || task.orgId !== actor.orgId || !canViewTask(actor, taskContext(task))) {
       throw new NotFoundError("Task not found");
     }
     return task;
@@ -232,7 +270,10 @@ function assertAssignable(project: ProjectRecord, assigneeId: string): void {
   if (!person) {
     throw new BadRequestError("Tasks can only be assigned to people in this project");
   }
+  if (!person.active) {
+    throw new BadRequestError("That person has been deactivated in this organization, so they can't be assigned tasks");
+  }
   if (person.role === "VIEWER") {
-    throw new BadRequestError("Viewers can't be assigned tasks");
+    throw new BadRequestError("People with the read-only User role can't be assigned tasks");
   }
 }

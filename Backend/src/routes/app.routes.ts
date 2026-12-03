@@ -1,15 +1,22 @@
 // Maps URLs to controller methods for everything behind login.
-// Every router here starts with requireAuth, so no handler runs for a stranger.
-// Role rules that depend on a specific project or task are checked in the services.
+//
+// Two kinds of route:
+//   signedIn = [requireAuth]              — about you: your orgs, your invites
+//   inOrg    = [requireAuth, requireOrg]  — inside the org chosen by X-Org-Id:
+//                                          projects, tasks, comments, dashboard, members
+// Inside an org, req.actor.role is your role THERE. Finer rules ("only the
+// project's Team Lead") need the project itself, so they live in the services.
 import { Router, type RequestHandler } from "express";
 import type { ProjectController } from "../controllers/project.controller.js";
 import type { TaskController } from "../controllers/task.controller.js";
-import type { AdminController } from "../controllers/admin.controller.js";
+import type { OrgController } from "../controllers/org.controller.js";
 import { requireRole } from "../middleware/requireRole.js";
 
-export function createProjectRouter(c: ProjectController, requireAuth: RequestHandler): Router {
+type Guards = RequestHandler[];
+
+export function createProjectRouter(c: ProjectController, inOrg: Guards): Router {
   const router = Router();
-  router.use(requireAuth);
+  router.use(...inOrg);
 
   router.get("/", c.list);
   router.post("/", c.create);
@@ -24,9 +31,9 @@ export function createProjectRouter(c: ProjectController, requireAuth: RequestHa
   return router;
 }
 
-export function createTaskRouter(c: TaskController, requireAuth: RequestHandler): Router {
+export function createTaskRouter(c: TaskController, inOrg: Guards): Router {
   const router = Router();
-  router.use(requireAuth);
+  router.use(...inOrg);
 
   router.get("/", c.list);
   router.post("/", c.create);
@@ -40,9 +47,9 @@ export function createTaskRouter(c: TaskController, requireAuth: RequestHandler)
   return router;
 }
 
-export function createCommentRouter(c: TaskController, requireAuth: RequestHandler): Router {
+export function createCommentRouter(c: TaskController, inOrg: Guards): Router {
   const router = Router();
-  router.use(requireAuth);
+  router.use(...inOrg);
 
   router.patch("/:id", c.updateComment);
   router.delete("/:id", c.deleteComment);
@@ -50,19 +57,49 @@ export function createCommentRouter(c: TaskController, requireAuth: RequestHandl
   return router;
 }
 
-export function createDashboardRouter(c: TaskController, requireAuth: RequestHandler): Router {
+export function createDashboardRouter(c: TaskController, inOrg: Guards): Router {
   const router = Router();
-  router.get("/", requireAuth, c.dashboard);
+  router.get("/", ...inOrg, c.dashboard);
   return router;
 }
 
-export function createAdminRouter(c: AdminController, requireAuth: RequestHandler): Router {
+// /orgs — your organizations (no org chosen yet)
+export function createOrgsRouter(c: OrgController, signedIn: Guards): Router {
   const router = Router();
-  router.use(requireAuth, requireRole("ADMIN")); // the whole section is Admin-only
+  router.use(...signedIn);
+  router.get("/", c.list);
+  router.post("/", c.create);
+  return router;
+}
 
-  router.get("/users", c.listUsers);
-  router.patch("/users/:id/role", c.setRole);
-  router.patch("/users/:id/status", c.setStatus);
+// /invites — invitations sent to your email
+export function createInvitesRouter(c: OrgController, signedIn: Guards): Router {
+  const router = Router();
+  router.use(...signedIn);
+  router.get("/", c.myInvites);
+  router.post("/:id/accept", c.accept);
+  router.post("/:id/decline", c.decline);
+  return router;
+}
+
+// /org — the current organization. Everyone in it can read; Admins change it.
+export function createOrgRouter(c: OrgController, inOrg: Guards): Router {
+  const router = Router();
+  const admin = requireRole("ADMIN");
+  router.use(...inOrg);
+
+  router.get("/", c.current);
+  router.patch("/", admin, c.rename);
+  router.post("/leave", c.leave);
+
+  router.get("/members", c.members);
+  router.patch("/members/:userId/role", admin, c.setRole);
+  router.patch("/members/:userId/status", admin, c.updateStatus);
+  router.delete("/members/:userId", admin, c.removeMember);
+
+  router.get("/invites", admin, c.listInvites);
+  router.post("/invites", admin, c.invite);
+  router.delete("/invites/:id", admin, c.revokeInvite);
 
   return router;
 }

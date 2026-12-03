@@ -1,5 +1,6 @@
 // SERVICE LAYER — business rules for projects and their members.
 // Every method starts by asking the access policy whether the actor may do it.
+import type { IOrgRepository } from "../interfaces/IOrgRepository.js";
 import type { IProjectRepository } from "../interfaces/IProjectRepository.js";
 import type { ITaskRepository } from "../interfaces/ITaskRepository.js";
 import type { IUserRepository } from "../interfaces/IUserRepository.js";
@@ -17,11 +18,20 @@ import {
 import type { ProjectRecord, UpdateProjectData } from "../types/project.types.js";
 import type { Actor } from "../types/user.types.js";
 import { BadRequestError, ForbiddenError, NotFoundError } from "../utils/AppError.js";
+import { projectAssignedEmail } from "../emails/templates.js";
+import type { IEmailService } from "../interfaces/IEmailService.js";
+
+// How the "you were added" emails went: shown to the person who assigned.
+export interface EmailReport {
+  sent: number;
+  failed: string[]; // names of people whose email couldn't be sent
+}
 
 export interface CreateProjectInput {
   name: string;
   description?: string | null;
   color?: string | null;
+  memberIds?: string[];
 }
 
 export function projectContext(p: ProjectRecord): ProjectAccessContext {
@@ -57,7 +67,44 @@ export class ProjectService {
     private readonly projects: IProjectRepository,
     private readonly users: IUserRepository,
     private readonly tasks: ITaskRepository,
+    private readonly orgs: IOrgRepository,
+    private readonly email: IEmailService,
+    private readonly clientUrl: string,
   ) {}
+
+  // Emails each newly assigned person about the project. One separate email
+  // per person, addressed ONLY to them (no CC/BCC), so nobody else receives it
+  // and nobody sees who else was added. A failed email never undoes the
+  // assignment; it's reported back instead.
+  private async notifyAssigned(actor: Actor, project: ProjectRecord, userIds: string[]): Promise<EmailReport> {
+    const people = project.members.map((m) => m.user).filter((u) => userIds.includes(u.id));
+    if (people.length === 0) return { sent: 0, failed: [] };
+    const [assigner, org] = await Promise.all([this.users.findById(actor.id), this.orgs.findById(actor.orgId)]);
+    const results = await Promise.allSettled(
+      people.map((person) =>
+        this.email.send({
+          to: person.email,
+          ...projectAssignedEmail({
+            name: person.name,
+            email: person.email,
+            projectName: project.name,
+            description: project.description,
+            orgName: org?.name ?? "your organization",
+            assignerName: assigner?.name ?? "Someone",
+            projectUrl: `${this.clientUrl}/projects/${project.id}`,
+          }),
+        }),
+      ),
+    );
+    const failed: string[] = [];
+    results.forEach((r, i) => {
+      if (r.status === "rejected") {
+        failed.push(people[i].name);
+        console.error(`Project email to ${people[i].email} failed:`, r.reason instanceof Error ? r.reason.message : r.reason);
+      }
+    });
+    return { sent: people.length - failed.length, failed };
+  }
 
   async list(actor: Actor, includeArchived: boolean) {
     const projects = await this.projects.list(visibilityScope(actor), { includeArchived });
@@ -70,10 +117,25 @@ export class ProjectService {
 
   async create(actor: Actor, input: CreateProjectInput) {
     if (!canCreateProject(actor)) {
-      throw new ForbiddenError("Viewers can't create projects");
+      throw new ForbiddenError("Your role is read-only (User), so you can't create projects");
     }
-    const project = await this.projects.create({ ...input, ownerId: actor.id });
-    return toProjectDTO(project, actor);
+    // "Assign to": the creator owns it; these people are added as members.
+    // Same rule as adding members later: Admins and Team Leads only.
+    const memberIds = [...new Set(input.memberIds ?? [])].filter((id) => id !== actor.id);
+    if (memberIds.length > 0) {
+      if (!canManageMembers(actor, { ownerId: actor.id, memberIds: [] })) {
+        throw new ForbiddenError("Only Team Leads and Admins can assign people to a project");
+      }
+      const active = new Set(await this.orgs.activeMemberIds(actor.orgId, memberIds));
+      if (memberIds.some((id) => !active.has(id))) {
+        throw new BadRequestError("Some of those people aren't active in this organization", {
+          memberIds: "Some of those people aren't active in this organization",
+        });
+      }
+    }
+    const project = await this.projects.create({ ...input, memberIds, ownerId: actor.id, orgId: actor.orgId });
+    const emails = await this.notifyAssigned(actor, project, memberIds);
+    return { project: toProjectDTO(project, actor), emails };
   }
 
   async update(actor: Actor, id: string, input: UpdateProjectData) {
@@ -98,16 +160,20 @@ export class ProjectService {
       throw new ForbiddenError("Only the project's Team Lead or an Admin can add members");
     }
 
+    // Only people already in this organization can be added to its projects.
     const user = await this.users.findByEmail(email);
-    if (!user || !user.isActive) {
-      throw new NotFoundError("No active account uses that email");
+    const membership = user ? await this.orgs.findMembership(actor.orgId, user.id) : null;
+    if (!user || !user.isActive || !membership?.active) {
+      throw new NotFoundError("Nobody in this organization uses that email. Invite them to the organization first.");
     }
     if (user.id === project.ownerId) {
       throw new BadRequestError("The owner is already part of this project");
     }
 
     await this.projects.addMember(id, user.id);
-    return this.get(actor, id);
+    const updated = await this.loadVisible(actor, id);
+    const emails = await this.notifyAssigned(actor, updated, [user.id]);
+    return { project: toProjectDTO(updated, actor), emails };
   }
 
   async removeMember(actor: Actor, id: string, userId: string) {
@@ -129,7 +195,7 @@ export class ProjectService {
   // actor isn't allowed to see it, so nobody can probe for other people's projects.
   private async loadVisible(actor: Actor, id: string): Promise<ProjectRecord> {
     const project = await this.projects.findById(id);
-    if (!project || !canViewProject(actor, projectContext(project))) {
+    if (!project || project.orgId !== actor.orgId || !canViewProject(actor, projectContext(project))) {
       throw new NotFoundError("Project not found");
     }
     return project;

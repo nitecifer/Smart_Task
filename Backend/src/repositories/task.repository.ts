@@ -3,7 +3,7 @@ import type { Prisma, PrismaClient } from "@prisma/client";
 import type { ITaskRepository, ProjectProgressRow, TaskCounts, TaskInsights, WorkloadRow } from "../interfaces/ITaskRepository.js";
 import type {
   CreateTaskData,
-  TaskFilters,
+  TaskQuery,
   TaskRecord,
   UpdateTaskData,
   VisibilityScope,
@@ -37,14 +37,17 @@ function toRecord(row: TaskRow): TaskRecord {
   };
 }
 
-function filterWhere(f: TaskFilters): Prisma.TaskWhereInput {
-  return {
-    ...(f.q ? { title: { contains: f.q, mode: "insensitive" } } : {}),
-    ...(f.status ? { status: f.status } : {}),
-    ...(f.priority ? { priority: f.priority } : {}),
-    ...(f.projectId ? { projectId: f.projectId } : {}),
-    ...(f.dueBefore || f.dueAfter ? { dueDate: { lte: f.dueBefore, gte: f.dueAfter } } : {}),
-  };
+function filterWhere(f: TaskQuery): Prisma.TaskWhereInput {
+  const and: Prisma.TaskWhereInput[] = [];
+  if (f.q) and.push({ title: { contains: f.q, mode: "insensitive" } });
+  if (f.status?.length) and.push({ status: { in: f.status } });
+  if (f.notCompleted) and.push({ status: { not: "COMPLETED" } });
+  if (f.priority?.length) and.push({ priority: { in: f.priority } });
+  if (f.projectId !== undefined) and.push({ projectId: f.projectId });
+  if (f.assigneeId !== undefined) and.push({ assigneeId: f.assigneeId });
+  if (f.noDueDate) and.push({ dueDate: null });
+  if (f.dueGte || f.dueLte || f.dueLt) and.push({ dueDate: { gte: f.dueGte, lte: f.dueLte, lt: f.dueLt } });
+  return { AND: and };
 }
 
 export class PrismaTaskRepository implements ITaskRepository {
@@ -55,7 +58,7 @@ export class PrismaTaskRepository implements ITaskRepository {
     return row ? toRecord(row) : null;
   }
 
-  async list(scope: VisibilityScope, filters: TaskFilters): Promise<{ tasks: TaskRecord[]; total: number }> {
+  async list(scope: VisibilityScope, filters: TaskQuery): Promise<{ tasks: TaskRecord[]; total: number }> {
     const where: Prisma.TaskWhereInput = { AND: [taskVisibilityWhere(scope), filterWhere(filters)] };
     const [rows, total] = await this.db.$transaction([
       this.db.task.findMany({
@@ -128,9 +131,9 @@ export class PrismaTaskRepository implements ITaskRepository {
     return [...byProject.values()];
   }
 
-  async openAssignedTo(userId: string, limit: number): Promise<TaskRecord[]> {
+  async openAssignedTo(userId: string, orgId: string, limit: number): Promise<TaskRecord[]> {
     const rows = await this.db.task.findMany({
-      where: { assigneeId: userId, status: { not: "COMPLETED" } },
+      where: { orgId, assigneeId: userId, status: { not: "COMPLETED" } },
       include: taskInclude,
       orderBy: [{ dueDate: { sort: "asc", nulls: "last" } }, { createdAt: "desc" }],
       take: limit,

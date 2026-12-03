@@ -9,6 +9,7 @@
 //   3. Saving the password records passwordChangedAt, so requireAuth rejects
 //      every login token issued before the reset (signed out everywhere).
 import { createHash, randomBytes } from "node:crypto";
+import { resetEmail } from "../emails/templates.js";
 import type { IEmailService } from "../interfaces/IEmailService.js";
 import type { IPasswordHasher } from "../interfaces/IPasswordHasher.js";
 import type { IPasswordResetRepository } from "../interfaces/IPasswordResetRepository.js";
@@ -43,15 +44,13 @@ export class PasswordResetService {
     });
 
     const link = `${this.clientUrl}/reset-password?token=${encodeURIComponent(token)}`;
-    await this.email.send({
-      to: user.email,
-      subject: "Reset your Smart Task Manager password",
-      text:
-        `Hi ${user.name},\n\n` +
-        `Someone asked to reset the password for this account. To choose a new password, open:\n\n${link}\n\n` +
-        `The link works once and expires in ${LINK_LIFETIME_MINUTES} minutes. ` +
-        `If you didn't ask for this, you can ignore this email; your password won't change.`,
-    });
+    // The answer to the requester is the same either way (so it can't reveal
+    // who has an account); a failed send is logged for whoever runs the server.
+    try {
+      await this.email.send({ to: user.email, ...resetEmail({ name: user.name, resetUrl: link, minutes: LINK_LIFETIME_MINUTES }) });
+    } catch (err) {
+      console.error(`Password reset email to ${user.email} failed:`, err instanceof Error ? err.message : err);
+    }
   }
 
   async resetPassword(token: string, newPassword: string): Promise<void> {

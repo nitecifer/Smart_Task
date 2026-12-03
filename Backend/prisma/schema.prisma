@@ -11,8 +11,10 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
-// The four roles from section 4.8 of the PRD.
-// Every user has exactly one. New signups get MEMBER.
+// The four roles from section 4.8 of the PRD (shown in the app as
+// Admin, Team Lead, Employee, User). A person has one role PER ORGANIZATION,
+// stored on their OrgMembership, so they can be Admin in one org and
+// Employee in another.
 enum Role {
   ADMIN
   TEAM_LEAD
@@ -37,7 +39,6 @@ model User {
   name         String
   email        String   @unique              // no two users can share an email
   passwordHash String                        // we NEVER store the real password
-  role         Role     @default(MEMBER)
   isActive     Boolean  @default(true)       // deactivated users can't log in
   // Set when the password changes. Login tokens issued before this are rejected,
   // so a password reset signs the account out everywhere.
@@ -46,6 +47,8 @@ model User {
   updatedAt    DateTime @updatedAt
 
   passwordResets PasswordResetToken[]
+  orgMemberships OrgMembership[]
+  invitesSent    OrgInvite[]     @relation("InviteSender")
   ownedProjects Project[]       @relation("ProjectOwner")
   memberships   ProjectMember[]
   createdTasks  Task[]          @relation("TaskCreator")
@@ -68,8 +71,59 @@ model PasswordResetToken {
   @@index([userId])
 }
 
+// A team's shared space. Projects and tasks belong to exactly one org,
+// and nobody outside it can see them.
+model Organization {
+  id        String   @id @default(uuid())
+  name      String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  memberships OrgMembership[]
+  invites     OrgInvite[]
+  projects    Project[]
+  tasks       Task[]
+}
+
+// "This person belongs to this org, with this role."
+model OrgMembership {
+  id        String   @id @default(uuid())
+  orgId     String
+  userId    String
+  role      Role     @default(MEMBER)
+  // Set when an org Admin deactivates this person HERE (null = active).
+  // They stay listed and keep their data, but can't use this org until reactivated.
+  // Their account and other organizations are unaffected.
+  deactivatedAt DateTime?
+  createdAt DateTime @default(now())
+
+  org  Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  user User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([orgId, userId]) // one membership per person per org
+  @@index([userId])
+}
+
+// A pending invitation. Accepting it creates an OrgMembership with this role;
+// accepting or declining deletes it.
+model OrgInvite {
+  id          String   @id @default(uuid())
+  orgId       String
+  email       String                         // stored lowercase
+  role        Role     @default(MEMBER)
+  invitedById String
+  createdAt   DateTime @default(now())
+
+  org       Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  invitedBy User         @relation("InviteSender", fields: [invitedById], references: [id], onDelete: Cascade)
+
+  @@unique([orgId, email]) // at most one open invite per email per org
+  @@index([email])
+}
+
 model Project {
   id          String   @id @default(uuid())
+  orgId       String
   name        String
   description String?
   color       String?                        // optional, e.g. "#2f6fdb"
@@ -78,10 +132,12 @@ model Project {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
+  org     Organization    @relation(fields: [orgId], references: [id], onDelete: Cascade)
   owner   User            @relation("ProjectOwner", fields: [ownerId], references: [id], onDelete: Cascade)
   members ProjectMember[]
   tasks   Task[]
 
+  @@index([orgId])
   @@index([ownerId])
 }
 
@@ -102,6 +158,7 @@ model ProjectMember {
 
 model Task {
   id          String       @id @default(uuid())
+  orgId       String                        // personal tasks belong to an org too
   title       String
   description String?
   status      TaskStatus   @default(TODO)
@@ -114,11 +171,13 @@ model Task {
   createdAt   DateTime     @default(now())
   updatedAt   DateTime     @updatedAt
 
+  org      Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
   project  Project?  @relation(fields: [projectId], references: [id], onDelete: Cascade)
   creator  User      @relation("TaskCreator", fields: [userId], references: [id], onDelete: Cascade)
   assignee User?     @relation("TaskAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
   comments Comment[]
 
+  @@index([orgId])
   @@index([projectId])
   @@index([userId])
   @@index([assigneeId])

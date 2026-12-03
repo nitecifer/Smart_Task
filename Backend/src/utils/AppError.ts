@@ -45,7 +45,7 @@ export class NotFoundError extends AppError {
 }
 
 export class ConflictError extends AppError {
-  constructor(message: string) {
-    super(409, message);
+  constructor(message: string, errors?: Record<string, string>) {
+    super(409, message, errors);
   }
 }

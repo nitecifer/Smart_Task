@@ -2,7 +2,7 @@
   "info": {
     "name": "Smart Task Manager API",
     "_postman_id": "6d1f3c2a-7b8e-4c1d-9a2f-5e4b3c2d1a0f",
-    "description": "REST API for Smart Task Manager, with role-based access control (PRD section 4.8).\n\n**Auth**: the API uses an httpOnly cookie named `token`. Send a Login request and Postman's cookie jar sends the cookie with every request after it. Logging in as another account replaces it.\n\n**Roles**: Admin, Team Lead, Member, Viewer. Signup always creates a Member. Give the test accounts their roles once with `npm run set-role -- <email> <ROLE>` in Backend/.\n\n**Run order**: the folders run top to bottom as one story. IDs created along the way (project, task, comment) are saved to collection variables and reused. Every request checks its status code, including the requests that are meant to be refused (403/404).",
+    "description": "REST API for Smart Task Manager, with role-based access control (PRD section 4.8).\n\n**Auth**: the API uses an httpOnly cookie named `token`. Send a Login request and Postman's cookie jar sends the cookie with every request after it. Logging in as another account replaces it.\n\n**Organizations**: everything except auth happens inside an organization. A collection-level script sends the `X-Org-Id` header (the `orgId` variable) on every request. The **Organization setup** folder creates a fresh org as the Admin account, invites the other three accounts with their roles, and has each accept, so the test accounts need no setup beyond existing.\n\n**Roles** (per organization): Admin, Team Lead, Employee (`MEMBER`), User (`VIEWER`).\n\n**Run order**: the folders run top to bottom as one story. IDs created along the way (project, task, comment) are saved to collection variables and reused. Every request checks its status code, including the requests that are meant to be refused (403/404).",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -37,6 +37,30 @@
     {
       "key": "newUserEmail",
       "value": ""
+    },
+    {
+      "key": "orgId",
+      "value": ""
+    },
+    {
+      "key": "inviteId",
+      "value": ""
+    },
+    {
+      "key": "assignedProjectId",
+      "value": ""
+    }
+  ],
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "const orgId = pm.collectionVariables.get(\"orgId\");",
+          "if (orgId) pm.request.headers.upsert({ key: \"X-Org-Id\", value: orgId });"
+        ]
+      }
     }
   ],
   "item": [
@@ -77,7 +101,6 @@
                 "exec": [
                   "pm.test(\"Status is 201\", () => pm.response.to.have.status(201));",
                   "const body = pm.response.json();",
-                  "pm.test(\"New accounts are Members\", () => pm.expect(body.data.user.role).to.eql(\"MEMBER\"));",
                   "pm.test(\"No password hash in the response\", () => pm.expect(body.data.user).to.not.have.property(\"passwordHash\"));"
                 ]
               }
@@ -110,7 +133,7 @@
                 }
               }
             },
-            "description": "Creates an account with a unique email and signs it in. Signup can never choose a role."
+            "description": "Creates an account with a unique email and signs it in. A new account is in no organization; it creates one or accepts an invite."
           }
         },
         {
@@ -155,8 +178,7 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
-                  "pm.test(\"Has a role\", () => pm.expect(pm.response.json().data.user.role).to.be.a(\"string\"));"
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));"
                 ]
               }
             }
@@ -165,6 +187,26 @@
             "method": "GET",
             "header": [],
             "url": "{{baseUrl}}/auth/me"
+          }
+        },
+        {
+          "name": "My organizations (new account: none)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"No orgs yet\", () => pm.expect(pm.response.json().data.orgs).to.have.length(0));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/orgs"
           }
         },
         {
@@ -343,7 +385,7 @@
       ]
     },
     {
-      "name": "Sign in as each role",
+      "name": "Organization setup",
       "item": [
         {
           "name": "Login as Admin",
@@ -355,8 +397,7 @@
                 "exec": [
                   "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
                   "const body = pm.response.json();",
-                  "if (body.success) pm.collectionVariables.set(\"adminId\", body.data.user.id);",
-                  "pm.test(\"Role is ADMIN\", () => pm.expect(body.data.user.role).to.eql(\"ADMIN\"));"
+                  "if (body.success) pm.collectionVariables.set(\"adminId\", body.data.user.id);"
                 ]
               }
             }
@@ -383,6 +424,222 @@
           }
         },
         {
+          "name": "Request without an org is refused",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 400\", () => pm.response.to.have.status(400));"
+                ]
+              }
+            },
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.request.headers.remove(\"X-Org-Id\");"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/projects"
+          }
+        },
+        {
+          "name": "Create an organization (you become its Admin)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 201\", () => pm.response.to.have.status(201));",
+                  "const body = pm.response.json();",
+                  "if (body.success) pm.collectionVariables.set(\"orgId\", body.data.org.id);",
+                  "pm.test(\"Creator is Admin\", () => pm.expect(body.data.org.role).to.eql(\"ADMIN\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/orgs",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Postman Org\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Invite the Team Lead",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 201\", () => pm.response.to.have.status(201));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/org/invites",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{leadEmail}}\",\n  \"role\": \"TEAM_LEAD\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Invite the Employee",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 201\", () => pm.response.to.have.status(201));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/org/invites",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{memberEmail}}\",\n  \"role\": \"MEMBER\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Invite the User (read-only)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 201\", () => pm.response.to.have.status(201));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/org/invites",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{viewerEmail}}\",\n  \"role\": \"VIEWER\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Can't invite someone already in the org",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 409\", () => pm.response.to.have.status(409));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/org/invites",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{adminEmail}}\",\n  \"role\": \"MEMBER\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Pending invites",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Three pending\", () => pm.expect(pm.response.json().data.invites).to.have.length(3));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/org/invites"
+          }
+        },
+        {
           "name": "Login as Viewer",
           "event": [
             {
@@ -392,8 +649,7 @@
                 "exec": [
                   "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
                   "const body = pm.response.json();",
-                  "if (body.success) pm.collectionVariables.set(\"viewerId\", body.data.user.id);",
-                  "pm.test(\"Role is VIEWER\", () => pm.expect(body.data.user.role).to.eql(\"VIEWER\"));"
+                  "if (body.success) pm.collectionVariables.set(\"viewerId\", body.data.user.id);"
                 ]
               }
             }
@@ -420,6 +676,46 @@
           }
         },
         {
+          "name": "Viewer: see the invitation",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "if (body.success) pm.collectionVariables.set(\"inviteId\", body.data.invites[0].id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/invites"
+          }
+        },
+        {
+          "name": "Viewer: accept it",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{baseUrl}}/invites/{{inviteId}}/accept"
+          }
+        },
+        {
           "name": "Login as Member",
           "event": [
             {
@@ -429,8 +725,7 @@
                 "exec": [
                   "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
                   "const body = pm.response.json();",
-                  "if (body.success) pm.collectionVariables.set(\"memberId\", body.data.user.id);",
-                  "pm.test(\"Role is MEMBER\", () => pm.expect(body.data.user.role).to.eql(\"MEMBER\"));"
+                  "if (body.success) pm.collectionVariables.set(\"memberId\", body.data.user.id);"
                 ]
               }
             }
@@ -457,6 +752,46 @@
           }
         },
         {
+          "name": "Member: see the invitation",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "if (body.success) pm.collectionVariables.set(\"inviteId\", body.data.invites[0].id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/invites"
+          }
+        },
+        {
+          "name": "Member: accept it",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{baseUrl}}/invites/{{inviteId}}/accept"
+          }
+        },
+        {
           "name": "Login as Team Lead",
           "event": [
             {
@@ -466,8 +801,7 @@
                 "exec": [
                   "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
                   "const body = pm.response.json();",
-                  "if (body.success) pm.collectionVariables.set(\"leadId\", body.data.user.id);",
-                  "pm.test(\"Role is TEAM_LEAD\", () => pm.expect(body.data.user.role).to.eql(\"TEAM_LEAD\"));"
+                  "if (body.success) pm.collectionVariables.set(\"leadId\", body.data.user.id);"
                 ]
               }
             }
@@ -492,9 +826,89 @@
             },
             "description": "Signs in as the Team Lead account from the environment. The API sets an httpOnly `token` cookie, and Postman sends it with every later request automatically."
           }
+        },
+        {
+          "name": "Team Lead: see the invitation",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "if (body.success) pm.collectionVariables.set(\"inviteId\", body.data.invites[0].id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/invites"
+          }
+        },
+        {
+          "name": "Team Lead: accept it",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{baseUrl}}/invites/{{inviteId}}/accept"
+          }
+        },
+        {
+          "name": "Team Lead now has this org with role TEAM_LEAD",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Role in this org\", () => pm.expect(pm.response.json().data.orgs.find(o => o.id === pm.collectionVariables.get(\"orgId\")).role).to.eql(\"TEAM_LEAD\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/orgs"
+          }
+        },
+        {
+          "name": "Members of the org",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Four members\", () => pm.expect(pm.response.json().data.members).to.have.length(4));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/org/members"
+          }
         }
       ],
-      "description": "Saves each account's id for later requests. Team Lead runs last, so the next folders run as the Team Lead."
+      "description": "Creates a fresh organization as the Admin, invites the three other accounts with their roles, and each accepts. Team Lead accepts last, so the next folders run as the Team Lead."
     },
     {
       "name": "Projects (as Team Lead)",
@@ -533,6 +947,96 @@
                 }
               }
             }
+          }
+        },
+        {
+          "name": "Create project assigned to people",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 201\", () => pm.response.to.have.status(201));",
+                  "const body = pm.response.json();",
+                  "if (body.success) pm.collectionVariables.set(\"assignedProjectId\", body.data.project.id);",
+                  "pm.test(\"Both people are members\", () => pm.expect(body.data.project.members.map(m => m.id)).to.have.members([pm.collectionVariables.get(\"memberId\"), pm.collectionVariables.get(\"viewerId\")]));",
+                  "pm.test(\"Each assigned person was emailed (separately)\", () => pm.expect(body.data.emails.sent + body.data.emails.failed.length).to.equal(2));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/projects",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Onboarding\",\n  \"memberIds\": [\n    \"{{memberId}}\",\n    \"{{viewerId}}\"\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "`memberIds` (optional) adds people from this organization as project members when the project is created. Team Leads and Admins only; everyone must be active in the org. You (the creator) are the owner and are skipped if listed. Each assigned person gets their own email (addressed only to them); `data.emails` reports `{ sent, failed }`."
+          }
+        },
+        {
+          "name": "Assigning someone outside the org is refused",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 400\", () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/projects",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Nope\",\n  \"memberIds\": [\n    \"not-a-real-user\"\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Delete the assigned project",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{baseUrl}}/projects/{{assignedProjectId}}"
           }
         },
         {
@@ -896,6 +1400,28 @@
           }
         },
         {
+          "name": "List tasks with several filters",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "const tasks = pm.response.json().data.tasks;",
+                  "pm.test(\"Only open tasks assigned to the Member\", () => tasks.forEach(t => { pm.expect([\"TODO\",\"IN_PROGRESS\"]).to.include(t.status); pm.expect(t.assignee && t.assignee.id).to.equal(pm.collectionVariables.get(\"memberId\")); }));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/tasks?status=TODO,IN_PROGRESS&priority=LOW,MEDIUM,HIGH&assignee={{memberId}}",
+            "description": "Filters can be combined. `status` and `priority` take one value or several (comma-separated). `assignee` is `me`, `none` (unassigned) or a user id. `projectId` is an id or `none` (personal tasks). `due` is `overdue`, `today`, `week` (next 7 days) or `none` (no due date)."
+          }
+        },
+        {
           "name": "List tasks due before a date",
           "event": [
             {
@@ -1014,8 +1540,7 @@
                 "exec": [
                   "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
                   "const body = pm.response.json();",
-                  "if (body.success) pm.collectionVariables.set(\"memberId\", body.data.user.id);",
-                  "pm.test(\"Role is MEMBER\", () => pm.expect(body.data.user.role).to.eql(\"MEMBER\"));"
+                  "if (body.success) pm.collectionVariables.set(\"memberId\", body.data.user.id);"
                 ]
               }
             }
@@ -1381,7 +1906,7 @@
           }
         },
         {
-          "name": "Member cannot open admin",
+          "name": "Member cannot invite people",
           "event": [
             {
               "listen": "test",
@@ -1394,9 +1919,42 @@
             }
           ],
           "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/org/invites",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"someone@example.com\",\n  \"role\": \"MEMBER\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Member can see who's in the org",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
             "method": "GET",
             "header": [],
-            "url": "{{baseUrl}}/admin/users"
+            "url": "{{baseUrl}}/org/members"
           }
         },
         {
@@ -1409,8 +1967,7 @@
                 "exec": [
                   "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
                   "const body = pm.response.json();",
-                  "if (body.success) pm.collectionVariables.set(\"viewerId\", body.data.user.id);",
-                  "pm.test(\"Role is VIEWER\", () => pm.expect(body.data.user.role).to.eql(\"VIEWER\"));"
+                  "if (body.success) pm.collectionVariables.set(\"viewerId\", body.data.user.id);"
                 ]
               }
             }
@@ -1609,8 +2166,7 @@
                 "exec": [
                   "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
                   "const body = pm.response.json();",
-                  "if (body.success) pm.collectionVariables.set(\"adminId\", body.data.user.id);",
-                  "pm.test(\"Role is ADMIN\", () => pm.expect(body.data.user.role).to.eql(\"ADMIN\"));"
+                  "if (body.success) pm.collectionVariables.set(\"adminId\", body.data.user.id);"
                 ]
               }
             }
@@ -1637,7 +2193,7 @@
           }
         },
         {
-          "name": "List users",
+          "name": "Current organization",
           "event": [
             {
               "listen": "test",
@@ -1652,11 +2208,11 @@
           "request": {
             "method": "GET",
             "header": [],
-            "url": "{{baseUrl}}/admin/users"
+            "url": "{{baseUrl}}/org"
           }
         },
         {
-          "name": "Search users",
+          "name": "Rename the organization",
           "event": [
             {
               "listen": "test",
@@ -1669,9 +2225,23 @@
             }
           ],
           "request": {
-            "method": "GET",
-            "header": [],
-            "url": "{{baseUrl}}/admin/users?q={{memberEmail}}"
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/org",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Postman Org (renamed)\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
           }
         },
         {
@@ -1694,7 +2264,7 @@
           }
         },
         {
-          "name": "Change Viewer to Member",
+          "name": "Change User to Employee",
           "event": [
             {
               "listen": "test",
@@ -1714,7 +2284,7 @@
                 "value": "application/json"
               }
             ],
-            "url": "{{baseUrl}}/admin/users/{{viewerId}}/role",
+            "url": "{{baseUrl}}/org/members/{{viewerId}}/role",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"role\": \"MEMBER\"\n}",
@@ -1727,7 +2297,7 @@
           }
         },
         {
-          "name": "Change Viewer back",
+          "name": "Change them back to User",
           "event": [
             {
               "listen": "test",
@@ -1747,7 +2317,7 @@
                 "value": "application/json"
               }
             ],
-            "url": "{{baseUrl}}/admin/users/{{viewerId}}/role",
+            "url": "{{baseUrl}}/org/members/{{viewerId}}/role",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"role\": \"VIEWER\"\n}",
@@ -1780,7 +2350,7 @@
                 "value": "application/json"
               }
             ],
-            "url": "{{baseUrl}}/admin/users/{{adminId}}/role",
+            "url": "{{baseUrl}}/org/members/{{adminId}}/role",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"role\": \"MEMBER\"\n}",
@@ -1793,14 +2363,14 @@
           }
         },
         {
-          "name": "Deactivate Member",
+          "name": "Admin cannot deactivate themselves",
           "event": [
             {
               "listen": "test",
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));"
+                  "pm.test(\"Status is 400\", () => pm.response.to.have.status(400));"
                 ]
               }
             }
@@ -1813,10 +2383,10 @@
                 "value": "application/json"
               }
             ],
-            "url": "{{baseUrl}}/admin/users/{{memberId}}/status",
+            "url": "{{baseUrl}}/org/members/{{adminId}}/status",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"isActive\": false\n}",
+              "raw": "{\n  \"active\": false\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -1826,7 +2396,7 @@
           }
         },
         {
-          "name": "Reactivate Member",
+          "name": "Deactivate the Employee",
           "event": [
             {
               "listen": "test",
@@ -1846,16 +2416,276 @@
                 "value": "application/json"
               }
             ],
-            "url": "{{baseUrl}}/admin/users/{{memberId}}/status",
+            "url": "{{baseUrl}}/org/members/{{memberId}}/status",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"isActive\": true\n}",
+              "raw": "{\n  \"active\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Turns off the Employee's access to THIS organization only. They stay in the member list with their role, projects and tasks kept, and their account and other organizations are untouched. Undo with `{\"active\": true}`."
+          }
+        },
+        {
+          "name": "Deactivated people are listed with status=deactivated",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "const m = pm.response.json().data.members;",
+                  "pm.test(\"The Employee is listed as inactive\", () => pm.expect(m.some(x => x.user.id === pm.collectionVariables.get(\"memberId\") && x.active === false)).to.be.true);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/org/members?status=deactivated"
+          }
+        },
+        {
+          "name": "Login as Member (deactivated)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "if (body.success) pm.collectionVariables.set(\"memberId\", body.data.user.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/auth/login",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{memberEmail}}\",\n  \"password\": \"{{password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Signs in as the Member account from the environment. The API sets an httpOnly `token` cookie, and Postman sends it with every later request automatically."
+          }
+        },
+        {
+          "name": "Deactivated Employee is locked out of the org",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 403\", () => pm.response.to.have.status(403));",
+                  "pm.test(\"Says access was turned off\", () => pm.expect(pm.response.json().message).to.match(/turned off/));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/projects"
+          }
+        },
+        {
+          "name": "Their org shows active: false",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "const o = pm.response.json().data.orgs.find(x => x.id === pm.collectionVariables.get(\"orgId\"));",
+                  "pm.test(\"active is false\", () => pm.expect(o.active).to.equal(false));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/orgs"
+          }
+        },
+        {
+          "name": "Login as Admin (again)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "const body = pm.response.json();",
+                  "if (body.success) pm.collectionVariables.set(\"adminId\", body.data.user.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/auth/login",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{adminEmail}}\",\n  \"password\": \"{{password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "description": "Signs in as the Admin account from the environment. The API sets an httpOnly `token` cookie, and Postman sends it with every later request automatically."
+          }
+        },
+        {
+          "name": "Reactivate the Employee",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/org/members/{{memberId}}/status",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"active\": true\n}",
               "options": {
                 "raw": {
                   "language": "json"
                 }
               }
             }
+          }
+        },
+        {
+          "name": "The only Admin cannot leave",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 400\", () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{baseUrl}}/org/leave"
+          }
+        },
+        {
+          "name": "Invite someone new",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 201\", () => pm.response.to.have.status(201));",
+                  "const body = pm.response.json();",
+                  "if (body.success) pm.collectionVariables.set(\"inviteId\", body.data.invite.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/org/invites",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"postman-guest@example.com\",\n  \"role\": \"MEMBER\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Cancel that invite",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{baseUrl}}/org/invites/{{inviteId}}"
+          }
+        },
+        {
+          "name": "Remove the User from the org",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": "{{baseUrl}}/org/members/{{viewerId}}"
           }
         },
         {
@@ -1892,8 +2722,7 @@
                 "exec": [
                   "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
                   "const body = pm.response.json();",
-                  "if (body.success) pm.collectionVariables.set(\"leadId\", body.data.user.id);",
-                  "pm.test(\"Role is TEAM_LEAD\", () => pm.expect(body.data.user.role).to.eql(\"TEAM_LEAD\"));"
+                  "if (body.success) pm.collectionVariables.set(\"leadId\", body.data.user.id);"
                 ]
               }
             }
@@ -1920,14 +2749,14 @@
           }
         },
         {
-          "name": "Remove Viewer from project",
+          "name": "Viewer already left the project when removed from the org",
           "event": [
             {
               "listen": "test",
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));"
+                  "pm.test(\"Status is 404\", () => pm.response.to.have.status(404));"
                 ]
               }
             }

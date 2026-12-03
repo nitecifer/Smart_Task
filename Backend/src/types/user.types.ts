@@ -11,7 +11,6 @@ export interface User {
   name: string;
   email: string;
   passwordHash: string;
-  role: Role;
   isActive: boolean;
   passwordChangedAt: Date | null;
   createdAt: Date;
@@ -23,7 +22,6 @@ export interface PublicUser {
   id: string;
   name: string;
   email: string;
-  role: Role;
   isActive: boolean;
   createdAt: Date;
 }
@@ -33,14 +31,15 @@ export interface UserSummary {
   id: string;
   name: string;
   email: string;
-  role: Role;
 }
 
-// Who is making the request. requireAuth loads this fresh from the database
-// on every request, so a role change or deactivation applies immediately.
+// Who is making the request, and in which organization.
+// requireOrg builds it fresh on every request from the person's membership,
+// so `role` is their role IN THIS ORG and a change applies immediately.
 export interface Actor {
   id: string;
   role: Role;
+  orgId: string;
 }
 
 // The data needed to create a user in the database.
@@ -56,7 +55,6 @@ export function toPublicUser(user: User): PublicUser {
     id: user.id,
     name: user.name,
     email: user.email,
-    role: user.role,
     isActive: user.isActive,
     createdAt: user.createdAt,
   };

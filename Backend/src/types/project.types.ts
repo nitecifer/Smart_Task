@@ -1,4 +1,8 @@
-import type { UserSummary } from "./user.types.js";
+import type { Role, UserSummary } from "./user.types.js";
+
+// Someone shown inside a project, with their role in that project's org.
+// `active` is false when an Admin has deactivated them in this org.
+export type ProjectPerson = UserSummary & { role: Role; active: boolean };
 
 export const TASK_STATUSES = ["TODO", "IN_PROGRESS", "COMPLETED"] as const;
 export type TaskStatus = (typeof TASK_STATUSES)[number];
@@ -9,12 +13,13 @@ export type TaskPriority = (typeof TASK_PRIORITIES)[number];
 // ---------- Projects ----------
 
 export interface ProjectMemberRecord {
-  user: UserSummary;
+  user: ProjectPerson;
   createdAt: Date;
 }
 
 export interface ProjectRecord {
   id: string;
+  orgId: string;
   name: string;
   description: string | null;
   color: string | null;
@@ -22,7 +27,7 @@ export interface ProjectRecord {
   ownerId: string;
   createdAt: Date;
   updatedAt: Date;
-  owner: UserSummary;
+  owner: ProjectPerson;
   members: ProjectMemberRecord[];
 }
 
@@ -31,6 +36,8 @@ export interface CreateProjectData {
   description?: string | null;
   color?: string | null;
   ownerId: string;
+  orgId: string;
+  memberIds?: string[]; // people added to the project right away
 }
 
 export interface UpdateProjectData {
@@ -53,6 +60,7 @@ export interface TaskProjectRef {
 
 export interface TaskRecord {
   id: string;
+  orgId: string;
   title: string;
   description: string | null;
   status: TaskStatus;
@@ -79,6 +87,7 @@ export interface CreateTaskData {
   assigneeId?: string | null;
   completedAt?: Date | null;
   userId: string;
+  orgId: string;
 }
 
 export interface UpdateTaskData {
@@ -91,20 +100,41 @@ export interface UpdateTaskData {
   completedAt?: Date | null;
 }
 
+// What the API accepts (?status=TODO,IN_PROGRESS&assignee=me&due=overdue ...).
 export interface TaskFilters {
   q?: string;
-  status?: TaskStatus;
-  priority?: TaskPriority;
-  projectId?: string;
+  status?: TaskStatus[];
+  priority?: TaskPriority[];
+  projectId?: string; // an id, or "none" = personal tasks
+  assignee?: string; // "me", "none" or a user id
+  due?: "overdue" | "today" | "week" | "none";
   dueBefore?: Date;
   dueAfter?: Date;
   page: number;
   pageSize: number;
 }
 
+// The same filters turned into plain conditions for the repository
+// ("me" → your id, "overdue" → before today and not done, ...).
+export interface TaskQuery {
+  q?: string;
+  status?: TaskStatus[];
+  priority?: TaskPriority[];
+  projectId?: string | null; // null = no project
+  assigneeId?: string | null; // null = unassigned
+  dueGte?: Date;
+  dueLte?: Date;
+  dueLt?: Date;
+  noDueDate?: boolean;
+  notCompleted?: boolean;
+  page: number;
+  pageSize: number;
+}
+
 // "Which rows may this person see?" — decided by the access policy,
 // turned into a database query by the repository.
-export type VisibilityScope = { kind: "all" } | { kind: "user"; userId: string };
+// Always limited to one organization.
+export type VisibilityScope = { kind: "all"; orgId: string } | { kind: "user"; userId: string; orgId: string };
 
 // ---------- Comments ----------
 

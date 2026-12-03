@@ -8,37 +8,56 @@ import type {
   VisibilityScope,
 } from "../types/project.types.js";
 import { ConflictError } from "../utils/AppError.js";
-import { projectVisibilityWhere, userSummarySelect } from "./selects.js";
+import { personSelect, projectVisibilityWhere, toPerson } from "./selects.js";
 
 const projectInclude = {
-  owner: { select: userSummarySelect },
+  owner: { select: personSelect },
   members: {
-    select: { createdAt: true, user: { select: userSummarySelect } },
+    select: { createdAt: true, user: { select: personSelect } },
     orderBy: { createdAt: "asc" },
   },
 } satisfies Prisma.ProjectInclude;
 
+type ProjectRow = Prisma.ProjectGetPayload<{ include: typeof projectInclude }>;
+
+// People are shown with their role in THIS project's organization.
+function toRecord(row: ProjectRow): ProjectRecord {
+  return {
+    ...row,
+    owner: toPerson(row.owner, row.orgId),
+    members: row.members.map((m) => ({ createdAt: m.createdAt, user: toPerson(m.user, row.orgId) })),
+  };
+}
+
 export class PrismaProjectRepository implements IProjectRepository {
   constructor(private readonly db: PrismaClient) {}
 
-  findById(id: string): Promise<ProjectRecord | null> {
-    return this.db.project.findUnique({ where: { id }, include: projectInclude });
+  async findById(id: string): Promise<ProjectRecord | null> {
+    const row = await this.db.project.findUnique({ where: { id }, include: projectInclude });
+    return row ? toRecord(row) : null;
   }
 
-  list(scope: VisibilityScope, { includeArchived }: { includeArchived: boolean }): Promise<ProjectRecord[]> {
-    return this.db.project.findMany({
+  async list(scope: VisibilityScope, { includeArchived }: { includeArchived: boolean }): Promise<ProjectRecord[]> {
+    const rows = await this.db.project.findMany({
       where: { AND: [projectVisibilityWhere(scope), includeArchived ? {} : { archived: false }] },
       include: projectInclude,
       orderBy: { createdAt: "desc" },
     });
+    return rows.map(toRecord);
   }
 
-  create(data: CreateProjectData): Promise<ProjectRecord> {
-    return this.db.project.create({ data, include: projectInclude });
+  // The project and its first members are saved together (all or nothing).
+  async create({ memberIds = [], ...data }: CreateProjectData): Promise<ProjectRecord> {
+    return toRecord(
+      await this.db.project.create({
+        data: { ...data, members: { create: memberIds.map((userId) => ({ userId })) } },
+        include: projectInclude,
+      }),
+    );
   }
 
-  update(id: string, data: UpdateProjectData): Promise<ProjectRecord> {
-    return this.db.project.update({ where: { id }, data, include: projectInclude });
+  async update(id: string, data: UpdateProjectData): Promise<ProjectRecord> {
+    return toRecord(await this.db.project.update({ where: { id }, data, include: projectInclude }));
   }
 
   async delete(id: string): Promise<void> {

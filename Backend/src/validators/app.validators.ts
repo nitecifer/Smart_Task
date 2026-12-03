@@ -31,6 +31,8 @@ export const createProjectSchema = z.object({
   name: z.string().trim().min(1, "Name is required").max(100),
   description: optionalText(1000),
   color,
+  // People in the org to add to the project straight away ("Assign to").
+  memberIds: z.array(z.string().min(1)).max(100, "You can add up to 100 people at once").optional(),
 });
 
 export const updateProjectSchema = z
@@ -74,11 +76,36 @@ export const updateTaskSchema = z
   })
   .refine(nonEmpty, "Nothing to update");
 
+// "?x=A,B" (or just "?x=A") → ["A","B"], rejecting anything not in `allowed`.
+function csvOf<T extends string>(allowed: readonly T[], label: string) {
+  return z
+    .string()
+    .optional()
+    .transform((v, ctx) => {
+      if (!v) return undefined;
+      const parts = [...new Set(v.split(",").map((s) => s.trim()).filter(Boolean))];
+      const unknown = parts.filter((p) => !(allowed as readonly string[]).includes(p));
+      if (unknown.length) {
+        ctx.addIssue({ code: "custom", message: `Unknown ${label}: ${unknown.join(", ")}` });
+        return z.NEVER;
+      }
+      return parts.length ? (parts as T[]) : undefined;
+    });
+}
+
+export const DUE_FILTERS = ["overdue", "today", "week", "none"] as const;
+
 export const listTasksQuery = z.object({
   q: z.string().trim().max(200).optional(),
-  status: z.enum(TASK_STATUSES).optional(),
-  priority: z.enum(TASK_PRIORITIES).optional(),
+  // One or several, comma-separated: ?status=TODO,IN_PROGRESS
+  status: csvOf(TASK_STATUSES, "status"),
+  priority: csvOf(TASK_PRIORITIES, "priority"),
+  // A project id, or "none" for personal tasks (no project)
   projectId: z.string().min(1).optional(),
+  // "me", "none" (unassigned) or a user id
+  assignee: z.string().min(1).optional(),
+  // overdue | today | week (next 7 days) | none (no due date)
+  due: z.enum(DUE_FILTERS).optional(),
   dueBefore: z.string().refine((s) => !Number.isNaN(Date.parse(s)), "Invalid date").transform((s) => new Date(s)).optional(),
   dueAfter: z.string().refine((s) => !Number.isNaN(Date.parse(s)), "Invalid date").transform((s) => new Date(s)).optional(),
   page: z.coerce.number().int().min(1).default(1),
@@ -91,16 +118,43 @@ export const commentSchema = z.object({
   body: z.string().trim().min(1, "Comment can't be empty").max(2000),
 });
 
-// ---------- Admin ----------
+// ---------- Organizations ----------
 
-export const listUsersQuery = z.object({
+export const orgNameSchema = z.object({
+  name: z.string().trim().min(1, "Name is required").max(100, "Name is too long"),
+});
+
+export const membersQuery = z.object({
   q: z.string().trim().max(200).optional(),
+  // One role or several, comma-separated: ?role=ADMIN,TEAM_LEAD
+  role: z
+    .string()
+    .optional()
+    .transform((v, ctx) => {
+      if (!v) return undefined;
+      const parts = [...new Set(v.split(",").map((s) => s.trim()).filter(Boolean))];
+      const unknown = parts.filter((p) => !(ROLES as readonly string[]).includes(p));
+      if (unknown.length) {
+        ctx.addIssue({ code: "custom", message: `Unknown role: ${unknown.join(", ")}` });
+        return z.NEVER;
+      }
+      return parts.length ? (parts as (typeof ROLES)[number][]) : undefined;
+    }),
+  status: z.enum(["active", "deactivated"]).optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(100).default(10),
+});
+
+export const memberStatusSchema = z.object({
+  active: z.boolean(),
+});
+
+export const inviteSchema = z.object({
+  email: z.string().trim().toLowerCase().pipe(z.email("Invalid email format")),
+  role: z.enum(ROLES),
 });
 
 export const setRoleSchema = z.object({
   role: z.enum(ROLES),
 });
 
-export const setStatusSchema = z.object({
-  isActive: z.boolean(),
-});

@@ -2,7 +2,7 @@
 import type { UserSummary } from "../types/user.types.js";
 import type {
   CreateTaskData,
-  TaskFilters,
+  TaskQuery,
   TaskRecord,
   UpdateTaskData,
   VisibilityScope,
@@ -39,7 +39,7 @@ export interface WorkloadRow {
 
 export interface ITaskRepository {
   findById(id: string): Promise<TaskRecord | null>;
-  list(scope: VisibilityScope, filters: TaskFilters): Promise<{ tasks: TaskRecord[]; total: number }>;
+  list(scope: VisibilityScope, filters: TaskQuery): Promise<{ tasks: TaskRecord[]; total: number }>;
   create(data: CreateTaskData): Promise<TaskRecord>;
   update(id: string, data: UpdateTaskData): Promise<TaskRecord>;
   delete(id: string): Promise<void>;
@@ -51,7 +51,7 @@ export interface ITaskRepository {
   /** Status counts for each non-archived project with visible tasks. */
   progressByProject(scope: VisibilityScope): Promise<ProjectProgressRow[]>;
   /** Open (not completed) tasks assigned to this user, soonest due first. */
-  openAssignedTo(userId: string, limit: number): Promise<TaskRecord[]>;
+  openAssignedTo(userId: string, orgId: string, limit: number): Promise<TaskRecord[]>;
   insights(scope: VisibilityScope, since: Date, dayStart: Date, dayEnd: Date): Promise<TaskInsights>;
   /** Every task due between the two times (any status). */
   dueBetween(scope: VisibilityScope, start: Date, end: Date, limit: number): Promise<TaskRecord[]>;

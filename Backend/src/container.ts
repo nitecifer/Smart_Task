@@ -10,20 +10,24 @@ import { PrismaProjectRepository } from "./repositories/project.repository.js";
 import { PrismaTaskRepository } from "./repositories/task.repository.js";
 import { PrismaCommentRepository } from "./repositories/comment.repository.js";
 import { PrismaPasswordResetRepository } from "./repositories/password-reset.repository.js";
+import { PrismaOrgRepository } from "./repositories/org.repository.js";
 import { BcryptPasswordHasher } from "./services/password-hasher.service.js";
 import { JwtTokenService } from "./services/token.service.js";
 import { AuthService } from "./services/auth.service.js";
 import { ProjectService } from "./services/project.service.js";
 import { TaskService } from "./services/task.service.js";
 import { CommentService } from "./services/comment.service.js";
-import { AdminService } from "./services/admin.service.js";
+import { OrgService } from "./services/org.service.js";
 import { PasswordResetService } from "./services/password-reset.service.js";
 import { ConsoleEmailService } from "./services/console-email.service.js";
+import { SmtpEmailService } from "./services/smtp-email.service.js";
+import type { IEmailService } from "./interfaces/IEmailService.js";
 import { AuthController } from "./controllers/auth.controller.js";
 import { ProjectController } from "./controllers/project.controller.js";
 import { TaskController } from "./controllers/task.controller.js";
-import { AdminController } from "./controllers/admin.controller.js";
+import { OrgController } from "./controllers/org.controller.js";
 import { createRequireAuth } from "./middleware/requireAuth.js";
+import { createRequireOrg } from "./middleware/requireOrg.js";
 
 // Repositories (database access)
 const userRepository = new PrismaUserRepository(prisma);
@@ -31,19 +35,22 @@ const projectRepository = new PrismaProjectRepository(prisma);
 const taskRepository = new PrismaTaskRepository(prisma);
 const commentRepository = new PrismaCommentRepository(prisma);
 const passwordResetRepository = new PrismaPasswordResetRepository(prisma);
+const orgRepository = new PrismaOrgRepository(prisma);
 
 // Helper services
 const passwordHasher = new BcryptPasswordHasher(12);
 const tokenService = new JwtTokenService(env.JWT_SECRET, env.JWT_EXPIRES_IN);
-// Prints emails to the terminal for now. Swap for a real email provider here.
-const emailService = new ConsoleEmailService();
+// Real email when SMTP is configured in .env, otherwise printed to the terminal.
+export const emailService: IEmailService = env.SMTP
+  ? new SmtpEmailService({ ...env.SMTP, from: env.EMAIL_FROM })
+  : new ConsoleEmailService();
 
 // Business services
 const authService = new AuthService(userRepository, passwordHasher, tokenService);
-const projectService = new ProjectService(projectRepository, userRepository, taskRepository);
+const projectService = new ProjectService(projectRepository, userRepository, taskRepository, orgRepository, emailService, env.CLIENT_URL);
 const taskService = new TaskService(taskRepository, projectRepository);
 const commentService = new CommentService(commentRepository, taskService);
-const adminService = new AdminService(userRepository);
+const orgService = new OrgService(orgRepository, userRepository, emailService, env.CLIENT_URL);
 const passwordResetService = new PasswordResetService(
   userRepository,
   passwordResetRepository,
@@ -56,5 +63,6 @@ const passwordResetService = new PasswordResetService(
 export const authController = new AuthController(authService, passwordResetService);
 export const projectController = new ProjectController(projectService);
 export const taskController = new TaskController(taskService, commentService);
-export const adminController = new AdminController(adminService);
+export const orgController = new OrgController(orgService);
 export const requireAuth = createRequireAuth(tokenService, userRepository);
+export const requireOrg = createRequireOrg(orgRepository);

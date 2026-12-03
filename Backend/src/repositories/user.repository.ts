@@ -3,7 +3,7 @@
 // No business rules here (no password checks, no "is email taken" decisions).
 import { Prisma, type PrismaClient } from "@prisma/client";
 import type { IUserRepository, UserActivityStats } from "../interfaces/IUserRepository.js";
-import type { CreateUserData, Role, User } from "../types/user.types.js";
+import type { CreateUserData, User } from "../types/user.types.js";
 import { ConflictError } from "../utils/AppError.js";
 
 export class PrismaUserRepository implements IUserRepository {
@@ -33,21 +33,7 @@ export class PrismaUserRepository implements IUserRepository {
     }
   }
 
-  list(q?: string): Promise<User[]> {
-    const where: Prisma.UserWhereInput = q
-      ? {
-          OR: [
-            { name: { contains: q, mode: "insensitive" } },
-            { email: { contains: q, mode: "insensitive" } },
-          ],
-        }
-      : {};
-    return this.db.user.findMany({ where, orderBy: { createdAt: "desc" }, take: 200 });
-  }
 
-  updateRole(id: string, role: Role): Promise<User> {
-    return this.db.user.update({ where: { id }, data: { role } });
-  }
 
   updateStatus(id: string, isActive: boolean): Promise<User> {
     return this.db.user.update({ where: { id }, data: { isActive } });

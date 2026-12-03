@@ -6,15 +6,17 @@ import cookieParser from "cookie-parser";
 import { env } from "./config/env.js";
 import { createAuthRouter } from "./routes/auth.routes.js";
 import {
-  createAdminRouter,
   createCommentRouter,
   createDashboardRouter,
+  createInvitesRouter,
+  createOrgRouter,
+  createOrgsRouter,
   createProjectRouter,
   createTaskRouter,
 } from "./routes/app.routes.js";
 import { errorHandler, notFound } from "./middleware/errorHandler.js";
 import { createRequestLogger } from "./middleware/requestLogger.js";
-import { adminController, authController, projectController, requireAuth, taskController } from "./container.js";
+import { authController, orgController, projectController, requireAuth, requireOrg, taskController } from "./container.js";
 
 export const app = express();
 
@@ -39,11 +41,18 @@ app.get("/health", (_req, res) => {
 
 // 4. Routes
 app.use("/auth", createAuthRouter(authController, requireAuth));
-app.use("/projects", createProjectRouter(projectController, requireAuth));
-app.use("/tasks", createTaskRouter(taskController, requireAuth));
-app.use("/comments", createCommentRouter(taskController, requireAuth));
-app.use("/dashboard", createDashboardRouter(taskController, requireAuth));
-app.use("/admin", createAdminRouter(adminController, requireAuth));
+// Signed in, no organization needed
+const signedIn = [requireAuth];
+app.use("/orgs", createOrgsRouter(orgController, signedIn));
+app.use("/invites", createInvitesRouter(orgController, signedIn));
+
+// Inside the organization named by the X-Org-Id header
+const inOrg = [requireAuth, requireOrg];
+app.use("/org", createOrgRouter(orgController, inOrg));
+app.use("/projects", createProjectRouter(projectController, inOrg));
+app.use("/tasks", createTaskRouter(taskController, inOrg));
+app.use("/comments", createCommentRouter(taskController, inOrg));
+app.use("/dashboard", createDashboardRouter(taskController, inOrg));
 
 // 5. Nothing matched -> 404
 app.use(notFound);

@@ -1,4 +1,5 @@
 // ACCESS POLICY — every role rule from section 4.8 of the PRD, in one place.
+// The Actor's role is their role in the CURRENT organization (roles are per org).
 //
 // These are plain functions: they take "who is asking" (the Actor) and the
 // thing they're asking about, and answer yes or no. They never touch the
@@ -7,6 +8,9 @@
 // Services call them before doing anything, and also use them to tell the
 // frontend which buttons to show (the `can` flags on every response), so the
 // UI and the API can never disagree about what's allowed.
+//
+// Stored role -> name shown in the app:
+//   ADMIN -> Admin, TEAM_LEAD -> Team Lead, MEMBER -> Employee, VIEWER -> User
 //
 //   ADMIN      everything; manages users and roles
 //   TEAM_LEAD  creates projects, manages their members, assigns tasks,
@@ -36,7 +40,7 @@ export interface CommentAccessContext {
 
 const isAdmin = (a: Actor) => a.role === "ADMIN";
 
-// A Viewer never writes anything, even on things they created before their
+// A Viewer (shown as "User") never writes anything, even on things they created before their
 // role was changed. Every write rule starts with this check.
 const canWrite = (a: Actor) => a.role !== "VIEWER";
 
@@ -46,8 +50,9 @@ const leads = (a: Actor, p: ProjectAccessContext) => a.role === "TEAM_LEAD" && i
 
 // ---------- Lists ----------
 
+// Admins see everything in their org; everyone else sees what they're part of.
 export function visibilityScope(a: Actor): VisibilityScope {
-  return isAdmin(a) ? { kind: "all" } : { kind: "user", userId: a.id };
+  return isAdmin(a) ? { kind: "all", orgId: a.orgId } : { kind: "user", userId: a.id, orgId: a.orgId };
 }
 
 // ---------- Projects ----------
@@ -124,6 +129,7 @@ export function canDeleteComment(a: Actor, c: CommentAccessContext, t: TaskAcces
 
 // ---------- Users ----------
 
-export function canManageUsers(a: Actor): boolean {
+// Invite people, change roles, remove people, rename the org.
+export function canManageOrg(a: Actor): boolean {
   return isAdmin(a);
 }

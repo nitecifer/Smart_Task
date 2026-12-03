@@ -22,8 +22,8 @@ export class ProjectController {
 
   // POST /projects  { name, description?, color? }
   create = async (req: Request, res: Response) => {
-    const project = await this.projects.create(getActor(req), createProjectSchema.parse(req.body));
-    res.status(201).json({ success: true, data: { project } });
+    const { project, emails } = await this.projects.create(getActor(req), createProjectSchema.parse(req.body));
+    res.status(201).json({ success: true, data: { project, emails } });
   };
 
   // GET /projects/:id
@@ -53,8 +53,8 @@ export class ProjectController {
   // POST /projects/:id/members  { email }
   addMember = async (req: Request<{ id: string }>, res: Response) => {
     const { email } = addMemberSchema.parse(req.body);
-    const project = await this.projects.addMember(getActor(req), req.params.id, email);
-    res.status(201).json({ success: true, data: { project } });
+    const { project, emails } = await this.projects.addMember(getActor(req), req.params.id, email);
+    res.status(201).json({ success: true, data: { project, emails } });
   };
 
   // DELETE /projects/:id/members/:userId

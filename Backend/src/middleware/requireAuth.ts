@@ -52,13 +52,14 @@ export function createRequireAuth(tokens: ITokenService, users: IUserRepository)
       return next(new UnauthorizedError("Your password was changed, please log in again"));
     }
 
+    // Roles are per organization, so requireOrg sets req.actor (with the role)
+    // on routes that work inside an org.
     req.userId = user.id;
-    req.actor = { id: user.id, role: user.role };
     next(); // all good -> continue to the route handler
   };
 }
 
-// Use after requireAuth in a controller to get the actor with the right type.
+// Use after requireAuth + requireOrg in a controller to get the actor.
 export function getActor(req: Request): Actor {
   if (!req.actor) throw new UnauthorizedError();
   return req.actor;

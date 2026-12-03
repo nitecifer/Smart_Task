@@ -1,6 +1,6 @@
 // Implements IEmailService by printing the email to the terminal.
-// Development only: nothing is actually sent. Copy the link from the
-// backend terminal to finish a password reset.
+// Used when SMTP isn't configured: nothing is actually sent. Copy links
+// (invites, password resets) from the backend terminal.
 import type { EmailMessage, IEmailService } from "../interfaces/IEmailService.js";
 
 export class ConsoleEmailService implements IEmailService {

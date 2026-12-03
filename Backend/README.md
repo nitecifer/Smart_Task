@@ -61,38 +61,54 @@ prisma/schema.prisma               database tables
 To add a new feature (e.g. Projects), follow the same pattern:
 `IProjectRepository` -> `PrismaProjectRepository` -> `ProjectService` -> `ProjectController` -> `createProjectRouter`, then wire them in `container.ts`.
 
-## Roles and permissions
+## Organizations and roles
 
-Every user has one role (PRD section 4.8). New signups are always **Member**.
+A person can belong to **several organizations**, with a **different role in each** (for example Admin in "Acme" and Employee in "College Group"). Projects and tasks belong to one organization, and nobody outside it can see them.
 
-| Role | Can do |
-| --- | --- |
-| Admin | Everything. Manages users: change roles (not their own), deactivate accounts. |
-| Team Lead | Creates projects, adds and removes people on projects they own, assigns tasks, edits every task and deletes any comment in those projects. |
-| Member | Manages their own projects and tasks, works on tasks in projects they've been added to, edits and deletes their own comments. |
-| Viewer | Read-only on projects they've been added to. Can't create, edit, move or comment. |
+- **Creating:** anyone signed in can create an organization (`POST /orgs`) and becomes its first **Admin**.
+- **Joining:** only by invitation. An org Admin invites an email with a role; the person sees it after signing in (`GET /invites`) and accepts or declines. In development the invite email is printed in the backend terminal.
+- **Which org a request is about:** the `X-Org-Id` header. `requireOrg` looks up the person's membership in that org on every request and uses their role *there* for every permission check. Not being a member looks like "not found".
+- **Always an Admin:** nobody can change their own role, and the last Admin can't leave.
+- Existing data from before organizations lives in **"Default workspace"**, where everyone kept the role they had.
+
+The database stores the PRD's role names; the app shows friendlier ones:
+
+| Stored (API, database) | Shown in the app | Can do (inside that organization) |
+| --- | --- | --- |
+| `ADMIN` | Admin | Everything. Invites people, changes roles (not their own), removes people, renames the org. |
+| `TEAM_LEAD` | Team Lead | Creates projects, adds and removes people on projects they own, assigns tasks, edits every task and deletes any comment in those projects. |
+| `MEMBER` | Employee | Manages their own projects and tasks, works on tasks in projects they've been added to, edits and deletes their own comments. |
+| `VIEWER` | User | Read-only on projects they've been added to. Can't create, edit, move or comment. |
 
 All rules live in one file, `src/policies/access.policy.ts`. Services check it before every read and write, and every project, task and comment the API returns carries a `can` object (for example `can.edit`) so the frontend shows only the actions the API will accept.
 
 - `401` means not signed in, `403` means signed in but not allowed, `404` also covers "exists, but not yours to see".
-- The role is read from the database on every request, so a role change or deactivation applies immediately.
+- Roles are read from the database on every request, so a role change or removal applies immediately.
 
-### Making the first Admin
+### Fixing a role from the terminal
+
+You rarely need this (org creators are Admins; Admins change roles on the Members page). It's for recovery, e.g. an org that lost its only Admin:
 
 ```bash
-npm run set-role -- you@example.com ADMIN
+npm run set-role -- someone@example.com ADMIN "Organization name"
 ```
 
-After that, the Admin manages everyone else's role from the **Users** page in the app.
+Roles: `ADMIN`, `TEAM_LEAD`, `EMPLOYEE`, `USER`. The org name can be left out if the person is in only one.
 
-### Endpoints added
+### Endpoints
 
-- Projects: `GET/POST /projects`, `GET/PATCH/DELETE /projects/:id`
-- Members: `GET/POST /projects/:id/members`, `DELETE /projects/:id/members/:userId`
-- Tasks: `GET/POST /tasks` (filters: `q`, `status`, `priority`, `projectId`, `dueBefore`, `dueAfter`, `page`, `pageSize`), `GET/PATCH/DELETE /tasks/:id`
+Signed in (no org needed):
+- `GET /orgs` (your orgs and your role in each), `POST /orgs`
+- `GET /invites` (invitations to your email), `POST /invites/:id/accept`, `POST /invites/:id/decline`
+
+Inside an org (send `X-Org-Id`):
+- Org: `GET /org`, `PATCH /org` (Admin), `POST /org/leave`
+- Members: `GET /org/members?q=&role=ADMIN,TEAM_LEAD&status=active|deactivated&page=&pageSize=`, `PATCH /org/members/:userId/role` (Admin, not yourself), `PATCH /org/members/:userId/status` `{ "active": false|true }` (Admin, not yourself: deactivate/reactivate someone in this org; they keep their role and data but get 403 here until reactivated), `DELETE /org/members/:userId` (Admin)
+- Invites: `GET /org/invites`, `POST /org/invites`, `DELETE /org/invites/:id` (all Admin)
+- Projects: `GET/POST /projects` (POST takes optional `memberIds: string[]` to assign people from the org right away; Team Lead/Admin only. Each assigned person, and anyone added later via `POST /projects/:id/members`, gets their own email addressed only to them; the response's `data.emails` is `{ sent, failed }`), `GET/PATCH/DELETE /projects/:id`, `GET/POST /projects/:id/members`, `DELETE /projects/:id/members/:userId`
+- Tasks: `GET/POST /tasks` (filters: `q`; `status` and `priority` take one value or a comma list like `TODO,IN_PROGRESS`; `projectId` = id or `none`; `assignee` = `me`, `none` or a user id; `due` = `overdue`, `today`, `week` or `none`; `dueBefore`, `dueAfter`, `page`, `pageSize`), `GET/PATCH/DELETE /tasks/:id`
 - Comments: `GET/POST /tasks/:id/comments`, `PATCH/DELETE /comments/:id`
 - Dashboard: `GET /dashboard`
-- Admin only: `GET /admin/users`, `PATCH /admin/users/:id/role`, `PATCH /admin/users/:id/status`
 
 ## Forgot password
 
