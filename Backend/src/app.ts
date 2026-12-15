@@ -59,3 +59,6 @@ app.use(notFound);
 
 // 6. Errors from anywhere above end up here (must be last)
 app.use(errorHandler);
+
+// Vercel's Express runtime loads this module as a serverless function.
+export default app;
