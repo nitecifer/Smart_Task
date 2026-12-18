@@ -81,12 +81,11 @@ export function canManageMembers(a: Actor, p: ProjectAccessContext): boolean {
 // ---------- Tasks ----------
 
 export function canViewTask(a: Actor, t: TaskAccessContext): boolean {
-  return (
-    isAdmin(a) ||
-    t.userId === a.id ||
-    t.assigneeId === a.id ||
-    (t.project !== null && canViewProject(a, t.project))
-  );
+  if (isAdmin(a)) return true;
+  // A removed project member must lose access to its tasks, even ones they
+  // created. Personal tasks remain visible to their creator or assignee.
+  if (t.project !== null) return canViewProject(a, t.project);
+  return t.userId === a.id || t.assigneeId === a.id;
 }
 
 // project = null means a personal task.

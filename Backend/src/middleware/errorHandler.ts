@@ -10,6 +10,16 @@ export function notFound(req: Request, res: Response) {
 }
 
 export function errorHandler(err: unknown, _req: Request, res: Response, _next: NextFunction) {
+  // express.json() rejects malformed and oversized bodies before a route runs.
+  // Keep those client errors out of the generic 500 handler below.
+  const parserType = err && typeof err === "object" && "type" in err ? err.type : undefined;
+  if (parserType === "entity.parse.failed") {
+    return res.status(400).json({ success: false, message: "Malformed JSON body" });
+  }
+  if (parserType === "entity.too.large") {
+    return res.status(413).json({ success: false, message: "Request body is too large" });
+  }
+
   // 1. Validation errors from Zod -> 400 Bad Request, with a message per field
   if (err instanceof ZodError) {
     const errors: Record<string, string> = {};

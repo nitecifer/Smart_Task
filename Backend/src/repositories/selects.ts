@@ -36,14 +36,15 @@ export function projectVisibilityWhere(scope: VisibilityScope): Prisma.ProjectWh
   };
 }
 
-// Tasks in this org that the user created, is assigned to, or can see through a project.
+// Personal tasks the user created or is assigned to, plus tasks in projects
+// they can currently see. Project access must be checked even for a task's
+// creator, because a removed member may still be recorded as its creator.
 export function taskVisibilityWhere(scope: VisibilityScope): Prisma.TaskWhereInput {
   if (scope.kind === "all") return { orgId: scope.orgId };
   return {
     orgId: scope.orgId,
     OR: [
-      { userId: scope.userId },
-      { assigneeId: scope.userId },
+      { projectId: null, OR: [{ userId: scope.userId }, { assigneeId: scope.userId }] },
       { project: projectVisibilityWhere(scope) },
     ],
   };
