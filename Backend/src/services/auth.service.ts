@@ -11,6 +11,10 @@ import type { ITokenService } from "../interfaces/ITokenService.js";
 import { toPublicUser, type PublicUser } from "../types/user.types.js";
 import { BadRequestError, ConflictError, ForbiddenError, UnauthorizedError } from "../utils/AppError.js";
 
+// Comparing against a real bcrypt hash even when the email is unknown keeps
+// login timing similar and makes account enumeration harder.
+const DUMMY_PASSWORD_HASH = "$2b$12$YTK.qtMX3IqlAnG8lBwhvefXalK0tgp9oxIihmQZDuTyzkcqWQUC.";
+
 export interface SignupInput {
   name: string;
   email: string;
@@ -38,7 +42,7 @@ export class AuthService {
   async signup({ name, email, password }: SignupInput): Promise<AuthResult> {
     const existing = await this.users.findByEmail(email);
     if (existing) {
-      throw new ConflictError("An account with this email already exists");
+      throw new ConflictError("We couldn't create an account with those details");
     }
 
     const passwordHash = await this.hasher.hash(password);
@@ -52,7 +56,7 @@ export class AuthService {
 
   async login({ email, password }: LoginInput): Promise<AuthResult> {
     const user = await this.users.findByEmail(email);
-    const passwordOk = user ? await this.hasher.compare(password, user.passwordHash) : false;
+    const passwordOk = await this.hasher.compare(password, user?.passwordHash ?? DUMMY_PASSWORD_HASH);
 
     // Same message for "no such email" and "wrong password", so attackers
     // can't use the login form to discover which emails are registered.

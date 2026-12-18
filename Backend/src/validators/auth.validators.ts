@@ -2,22 +2,22 @@
 // Never trust data coming from the browser — always validate it.
 import { z } from "zod";
 
-export const signupSchema = z.object({
-  name: z.string().trim().min(1, "Name is required").max(100),
-  email: z.string().trim().toLowerCase().pipe(z.email("Invalid email format")),
-  password: z
-    .string()
-    .min(8, "Password must be at least 8 characters")
-    .max(72, "Password must be at most 72 characters"), // bcrypt only uses the first 72 bytes
-});
-
 const newPassword = z
   .string()
   .min(8, "Password must be at least 8 characters")
-  .max(72, "Password must be at most 72 characters");
+  .max(72, "Password must be at most 72 characters")
+  .regex(/[a-z]/, "Password must include one lowercase letter")
+  .regex(/[A-Z]/, "Password must include one uppercase letter")
+  .regex(/\d/, "Password must include one number");
+
+export const signupSchema = z.object({
+  name: z.string().trim().min(1, "Name is required").max(100, "Name is too long"),
+  email: z.string().trim().toLowerCase().pipe(z.email("Please enter a valid email")),
+  password: newPassword, // bcrypt only uses the first 72 bytes
+});
 
 export const forgotPasswordSchema = z.object({
-  email: z.string().trim().toLowerCase().pipe(z.email("Invalid email format")),
+  email: z.string().trim().toLowerCase().pipe(z.email("Please enter a valid email")),
 });
 
 export const resetPasswordSchema = z.object({
@@ -35,6 +35,6 @@ export const changePasswordSchema = z.object({
 });
 
 export const loginSchema = z.object({
-  email: z.string().trim().toLowerCase().pipe(z.email("Invalid email format")),
+  email: z.string().trim().toLowerCase().pipe(z.email("Please enter a valid email")),
   password: z.string().min(1, "Password is required"),
 });

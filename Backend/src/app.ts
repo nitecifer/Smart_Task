@@ -20,6 +20,10 @@ import { authController, orgController, projectController, requireAuth, requireO
 
 export const app = express();
 
+// Vercel terminates HTTPS in front of Express. Trust that first proxy so
+// security middleware sees the visitor IP rather than one shared proxy IP.
+app.set("trust proxy", 1);
+
 // 1. CORS: the browser blocks requests from localhost:3000 to localhost:5000
 //    unless the API says it's allowed. credentials: true lets cookies travel along.
 app.use(cors({ origin: env.CLIENT_URL, credentials: true }));
