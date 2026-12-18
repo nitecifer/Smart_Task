@@ -53,6 +53,9 @@ function toTaskQuery(actor: Actor, f: TaskFilters, now = new Date()): TaskQuery 
     priority: f.priority,
     dueLte: f.dueBefore,
     dueGte: f.dueAfter,
+    createdAfter: f.createdAfter,
+    createdBefore: f.createdBefore,
+    personalUserId: f.personal ? actor.id : undefined,
     page: f.page,
     pageSize: f.pageSize,
   };
@@ -164,7 +167,7 @@ export class TaskService {
       userId: actor.id,
       orgId: actor.orgId,
       completedAt: input.status === "COMPLETED" ? new Date() : null,
-    });
+    }, input.assigneeId ? [{ actorId: actor.id, description: "Assigned task" }] : []);
     return toTaskDTO(task, actor);
   }
 
@@ -194,7 +197,12 @@ export class TaskService {
     const completedAt = statusChanged ? (input.status === "COMPLETED" ? new Date() : null) : undefined;
     const data = completedAt === undefined ? input : { ...input, completedAt };
 
-    return toTaskDTO(await this.tasks.update(id, data), actor);
+    const activity: { actorId: string; description: string }[] = [];
+    if (statusChanged) activity.push({ actorId: actor.id, description: "Changed task status to " + input.status!.replaceAll("_", " ").toLowerCase() });
+    if (input.assigneeId !== undefined && input.assigneeId !== task.assigneeId) {
+      activity.push({ actorId: actor.id, description: input.assigneeId ? "Assigned task" : "Unassigned task" });
+    }
+    return toTaskDTO(await this.tasks.update(id, data, activity), actor);
   }
 
   async delete(actor: Actor, id: string): Promise<void> {

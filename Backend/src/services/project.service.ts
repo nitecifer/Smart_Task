@@ -32,6 +32,8 @@ export interface CreateProjectInput {
   description?: string | null;
   color?: string | null;
   memberIds?: string[];
+  startDate?: Date | null;
+  deadline?: Date | null;
 }
 
 export function projectContext(p: ProjectRecord): ProjectAccessContext {
@@ -48,6 +50,8 @@ export function toProjectDTO(p: ProjectRecord, actor: Actor) {
     description: p.description,
     color: p.color,
     archived: p.archived,
+    startDate: p.startDate,
+    deadline: p.deadline,
     createdAt: p.createdAt,
     updatedAt: p.updatedAt,
     owner: p.owner,
@@ -133,6 +137,9 @@ export class ProjectService {
         });
       }
     }
+    if (input.startDate && input.deadline && input.startDate > input.deadline) {
+      throw new BadRequestError("Deadline must be on or after the start date");
+    }
     const project = await this.projects.create({ ...input, memberIds, ownerId: actor.id, orgId: actor.orgId });
     const emails = await this.notifyAssigned(actor, project, memberIds);
     return { project: toProjectDTO(project, actor), emails };
@@ -142,6 +149,11 @@ export class ProjectService {
     const project = await this.loadVisible(actor, id);
     if (!canEditProject(actor, projectContext(project))) {
       throw new ForbiddenError("Only the project owner or an Admin can change this project");
+    }
+    const start = input.startDate === undefined ? project.startDate : input.startDate;
+    const deadline = input.deadline === undefined ? project.deadline : input.deadline;
+    if (start && deadline && start > deadline) {
+      throw new BadRequestError("Deadline must be on or after the start date");
     }
     return toProjectDTO(await this.projects.update(id, input), actor);
   }

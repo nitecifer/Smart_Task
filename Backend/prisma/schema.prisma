@@ -54,6 +54,7 @@ model User {
   createdTasks  Task[]          @relation("TaskCreator")
   assignedTasks Task[]          @relation("TaskAssignee")
   comments      Comment[]
+  taskActivities TaskActivity[]
 }
 
 // One "forgot password" link. We store only a SHA-256 hash of the token,
@@ -128,6 +129,8 @@ model Project {
   description String?
   color       String?                        // optional, e.g. "#2f6fdb"
   archived    Boolean  @default(false)
+  startDate   DateTime?
+  deadline    DateTime?
   ownerId     String
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
@@ -176,11 +179,24 @@ model Task {
   creator  User      @relation("TaskCreator", fields: [userId], references: [id], onDelete: Cascade)
   assignee User?     @relation("TaskAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
   comments Comment[]
+  activities TaskActivity[]
 
   @@index([orgId])
   @@index([projectId])
   @@index([userId])
   @@index([assigneeId])
+}
+
+model TaskActivity {
+  id          String   @id @default(uuid())
+  taskId      String
+  actorId     String?
+  description String
+  createdAt   DateTime @default(now())
+  task        Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  actor       User?    @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([taskId, createdAt])
 }
 
 model Comment {

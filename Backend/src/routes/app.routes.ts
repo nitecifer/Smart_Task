@@ -60,6 +60,7 @@ export function createCommentRouter(c: TaskController, inOrg: Guards): Router {
 export function createDashboardRouter(c: TaskController, inOrg: Guards): Router {
   const router = Router();
   router.get("/", ...inOrg, c.dashboard);
+  router.get("/analytics", ...inOrg, c.analytics);
   return router;
 }
 

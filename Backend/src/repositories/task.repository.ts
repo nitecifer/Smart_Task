@@ -47,6 +47,8 @@ function filterWhere(f: TaskQuery): Prisma.TaskWhereInput {
   if (f.assigneeId !== undefined) and.push({ assigneeId: f.assigneeId });
   if (f.noDueDate) and.push({ dueDate: null });
   if (f.dueGte || f.dueLte || f.dueLt) and.push({ dueDate: { gte: f.dueGte, lte: f.dueLte, lt: f.dueLt } });
+  if (f.createdAfter || f.createdBefore) and.push({ createdAt: { gte: f.createdAfter, lt: f.createdBefore } });
+  if (f.personalUserId) and.push({ OR: [{ userId: f.personalUserId }, { assigneeId: f.personalUserId }] });
   return { AND: and };
 }
 
@@ -73,12 +75,12 @@ export class PrismaTaskRepository implements ITaskRepository {
     return { tasks: rows.map(toRecord), total };
   }
 
-  async create(data: CreateTaskData): Promise<TaskRecord> {
-    return toRecord(await this.db.task.create({ data, include: taskInclude }));
+  async create(data: CreateTaskData, activity: { actorId: string; description: string }[] = []): Promise<TaskRecord> {
+    return toRecord(await this.db.task.create({ data: { ...data, activities: { create: activity } }, include: taskInclude }));
   }
 
-  async update(id: string, data: UpdateTaskData): Promise<TaskRecord> {
-    return toRecord(await this.db.task.update({ where: { id }, data, include: taskInclude }));
+  async update(id: string, data: UpdateTaskData, activity: { actorId: string; description: string }[] = []): Promise<TaskRecord> {
+    return toRecord(await this.db.task.update({ where: { id }, data: { ...data, activities: { create: activity } }, include: taskInclude }));
   }
 
   async delete(id: string): Promise<void> {
