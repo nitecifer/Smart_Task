@@ -24,6 +24,8 @@ export interface ProjectRecord {
   description: string | null;
   color: string | null;
   archived: boolean;
+  startDate: Date | null;
+  deadline: Date | null;
   ownerId: string;
   createdAt: Date;
   updatedAt: Date;
@@ -37,6 +39,8 @@ export interface CreateProjectData {
   color?: string | null;
   ownerId: string;
   orgId: string;
+  startDate?: Date | null;
+  deadline?: Date | null;
   memberIds?: string[]; // people added to the project right away
 }
 
@@ -45,6 +49,8 @@ export interface UpdateProjectData {
   description?: string | null;
   color?: string | null;
   archived?: boolean;
+  startDate?: Date | null;
+  deadline?: Date | null;
 }
 
 // ---------- Tasks ----------

@@ -2,10 +2,12 @@
 import type { Request, Response } from "express";
 import type { TaskService } from "../services/task.service.js";
 import type { CommentService } from "../services/comment.service.js";
+import type { DashboardRepository } from "../repositories/dashboard.repository.js";
 import { getActor } from "../middleware/requireAuth.js";
 import {
   commentSchema,
   createTaskSchema,
+  dashboardQuery,
   listTasksQuery,
   updateTaskSchema,
 } from "../validators/app.validators.js";
@@ -14,6 +16,7 @@ export class TaskController {
   constructor(
     private readonly tasks: TaskService,
     private readonly comments: CommentService,
+    private readonly analyticsRepository: DashboardRepository,
   ) {}
 
   // GET /tasks?q=&status=&priority=&projectId=&dueBefore=&dueAfter=&page=&pageSize=
@@ -75,6 +78,11 @@ export class TaskController {
   // GET /dashboard
   dashboard = async (req: Request, res: Response) => {
     const data = await this.tasks.dashboard(getActor(req));
+    res.json({ success: true, data });
+  };
+
+  analytics = async (req: Request, res: Response) => {
+    const data = await this.analyticsRepository.read(getActor(req), dashboardQuery.parse(req.query));
     res.json({ success: true, data });
   };
 }

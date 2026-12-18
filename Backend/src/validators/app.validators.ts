@@ -31,6 +31,8 @@ export const createProjectSchema = z.object({
   name: z.string().trim().min(1, "Name is required").max(100),
   description: optionalText(1000),
   color,
+  startDate: dateInput,
+  deadline: dateInput,
   // People in the org to add to the project straight away ("Assign to").
   memberIds: z.array(z.string().min(1)).max(100, "You can add up to 100 people at once").optional(),
 });
@@ -41,6 +43,8 @@ export const updateProjectSchema = z
     description: optionalText(1000),
     color,
     archived: z.boolean().optional(),
+    startDate: dateInput,
+    deadline: dateInput,
   })
   .refine(nonEmpty, "Nothing to update");
 
@@ -111,6 +115,16 @@ export const listTasksQuery = z.object({
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(100).default(20),
 });
+
+export const dashboardQuery = z.object({
+  period: z.enum(["all", "today", "7d", "30d", "month", "custom"]).default("all"),
+  from: z.iso.date().optional(),
+  to: z.iso.date().optional(),
+  projectId: z.string().max(100).optional(),
+  status: z.enum(TASK_STATUSES).optional(),
+  assignee: z.string().max(100).optional(),
+}).refine((q) => q.period !== "custom" || (q.from && q.to && q.from <= q.to &&
+  Date.parse(q.to) - Date.parse(q.from) <= 366 * 86400000), "Choose a valid date range of at most one year");
 
 // ---------- Comments ----------
 

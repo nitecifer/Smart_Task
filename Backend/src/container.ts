@@ -8,6 +8,7 @@ import { env } from "./config/env.js";
 import { PrismaUserRepository } from "./repositories/user.repository.js";
 import { PrismaProjectRepository } from "./repositories/project.repository.js";
 import { PrismaTaskRepository } from "./repositories/task.repository.js";
+import { DashboardRepository } from "./repositories/dashboard.repository.js";
 import { PrismaCommentRepository } from "./repositories/comment.repository.js";
 import { PrismaPasswordResetRepository } from "./repositories/password-reset.repository.js";
 import { PrismaOrgRepository } from "./repositories/org.repository.js";
@@ -62,7 +63,7 @@ const passwordResetService = new PasswordResetService(
 // HTTP layer
 export const authController = new AuthController(authService, passwordResetService);
 export const projectController = new ProjectController(projectService);
-export const taskController = new TaskController(taskService, commentService);
+export const taskController = new TaskController(taskService, commentService, new DashboardRepository(prisma));
 export const orgController = new OrgController(orgService);
 export const requireAuth = createRequireAuth(tokenService, userRepository);
 export const requireOrg = createRequireOrg(orgRepository);
