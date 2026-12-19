@@ -88,6 +88,7 @@ export interface TaskRecord {
 }
 
 export interface CreateTaskData {
+  subtasks?: string[];
   title: string;
   description?: string | null;
   status?: TaskStatus;

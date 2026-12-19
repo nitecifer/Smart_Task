@@ -26,6 +26,7 @@ import { BadRequestError, ForbiddenError, NotFoundError } from "../utils/AppErro
 import { projectContext } from "./project.service.js";
 
 export interface CreateTaskInput {
+  subtasks?: string[];
   title: string;
   description?: string | null;
   status?: TaskStatus;

@@ -91,10 +91,14 @@ export class PrismaTaskRepository implements ITaskRepository {
     return { tasks: rows.map(toRecord), total };
   }
 
-  async create(data: CreateTaskData, activity: { actorId: string; description: string }[] = []): Promise<TaskRecord> {
+  async create({ subtasks = [], ...data }: CreateTaskData, activity: { actorId: string; description: string }[] = []): Promise<TaskRecord> {
     return this.db.$transaction(async tx => {
       const task = await tx.task.create({ data: { ...data, activities: { create: [{ actorId: data.userId, description: "Created task" }, ...activity] } }, include: taskInclude });
       await captureEvent(tx, task, "TASK_CREATED");
+      for (const title of subtasks) {
+        const child = await tx.task.create({ data: { title, parentId: task.id, orgId: task.orgId, projectId: task.projectId, userId: data.userId, activities: { create: { actorId: data.userId, description: "Created subtask" } } }, include: taskInclude });
+        await captureEvent(tx, child, "TASK_CREATED");
+      }
       if (task.assigneeId && task.assigneeId !== data.userId) await notify(tx, { orgId: task.orgId, userId: task.assigneeId, taskId: task.id, category: "TASK", message: "A task was assigned to you", dedupeKey: `assignment:${task.id}:${task.updatedAt.getTime()}` });
       return toRecord(task);
     });

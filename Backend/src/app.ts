@@ -9,6 +9,7 @@ import { createAccessRouter } from "./routes/access.routes.js";
 import { createTaskExtrasRouter } from "./routes/task-extras.routes.js";
 import { createAutomationRouter } from "./routes/automation.routes.js";
 import { createCollaborationRouter } from "./routes/collaboration.routes.js";
+import { createAssistantRouter } from "./routes/assistant.routes.js";
 import {
   createCommentRouter,
   createDashboardRouter,
@@ -57,6 +58,7 @@ app.use("/invites", createInvitesRouter(orgController, signedIn));
 
 // Inside the organization named by the X-Org-Id header
 const inOrg = [requireAuth, requireOrg];
+app.use("/assistant", createAssistantRouter(inOrg));
 app.use("/collaboration", createCollaborationRouter(taskService, inOrg));
 app.use("/automation", createAutomationRouter(inOrg));
 app.use("/org/access", createAccessRouter(inOrg));

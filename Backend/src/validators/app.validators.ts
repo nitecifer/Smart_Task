@@ -60,6 +60,7 @@ export const addMemberSchema = z.object({
 // ---------- Tasks ----------
 
 export const createTaskSchema = z.object({
+  subtasks: z.array(z.string().trim().min(1).max(200)).max(6).optional(),
   title: z.string().trim().min(1, "Title is required").max(200),
   description: optionalText(5000),
   status: z.enum(TASK_STATUSES).optional(),
