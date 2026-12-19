@@ -12,6 +12,7 @@ import type { TaskController } from "../controllers/task.controller.js";
 import type { OrgController } from "../controllers/org.controller.js";
 import { requireRole } from "../middleware/requireRole.js";
 import { requirePermission } from "../middleware/requirePermission.js";
+import { actorRateLimit } from "../middleware/actorRateLimit.js";
 
 type Guards = RequestHandler[];
 
@@ -60,8 +61,10 @@ export function createCommentRouter(c: TaskController, inOrg: Guards): Router {
 
 export function createDashboardRouter(c: TaskController, inOrg: Guards): Router {
   const router = Router();
-  router.get("/", ...inOrg, requirePermission("reports:view", "tasks:read", "projects:read"), c.dashboard);
-  router.get("/analytics", ...inOrg, requirePermission("reports:view", "tasks:read", "projects:read"), c.analytics);
+  const reportPermission = requirePermission("reports:view", "tasks:read", "projects:read");
+  router.get("/", ...inOrg, reportPermission, c.dashboard);
+  router.get("/analytics", ...inOrg, reportPermission, c.analytics);
+  router.get("/report", ...inOrg, reportPermission, actorRateLimit(20), c.analytics);
   return router;
 }
 
