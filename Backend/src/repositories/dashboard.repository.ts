@@ -58,7 +58,11 @@ export class DashboardRepository {
     const chartEnd = range?.to ?? tomorrow;
     const chartStart = range?.from ?? new Date(chartEnd.getTime() - 30 * DAY);
     const [statuses, priorities, projectGroups, workloadGroups, projectOptions, projects, overdue, todayTasks, upcoming,
+<<<<<<< HEAD
       overdueTasks, urgent, recent, comments, createdDates, completedDates, previousCreated, previousCompleted, personal, members, calendar, activity] =
+=======
+      overdueTasks, urgent, recent, comments, createdDates, completedDates, previousCreated, previousCompleted, personal, members, calendar] =
+>>>>>>> 91e1e8a0cebd15da6e5153c551d9ab33e4fbd04a
       await Promise.all([
         this.db.task.groupBy({ by: ["status"], where, _count: { _all: true } }),
         this.db.task.groupBy({ by: ["priority"], where, _count: { _all: true } }),
@@ -80,7 +84,10 @@ export class DashboardRepository {
         this.db.task.groupBy({ by: ["status"], where: { AND: [where, { assigneeId: actor.id }] }, _count: { _all: true } }),
         team ? this.db.orgMembership.findMany({ where: { orgId: actor.orgId, ...(actor.role === "TEAM_LEAD" ? { user: { OR: [{ ownedProjects: { some: projectScope } }, { memberships: { some: { project: projectScope } } }] } } : {}) }, select: { role: true, deactivatedAt: true, user: { select: userSummarySelect } } }) : [],
         list({ AND: [open, { dueDate: { gte: today, lt: new Date(today.getTime() + 30 * DAY) } }] }, { dueDate: "asc" }, 100),
+<<<<<<< HEAD
         this.db.taskActivity.findMany({ where: { task: where, ...(range ? { createdAt: { gte: range.from, lt: range.to } } : {}) }, select: { id: true, createdAt: true, description: true, actor: { select: userSummarySelect }, task: { select: { id: true, title: true } } }, orderBy: { createdAt: "desc" }, take: 20 }),
+=======
+>>>>>>> 91e1e8a0cebd15da6e5153c551d9ab33e4fbd04a
       ]);
     const statusCount = (rows: typeof statuses, status: string) => rows.find((r) => r.status === status)?._count._all ?? 0;
     const counts = { all: statuses.reduce((n, r) => n + r._count._all, 0), todo: statusCount(statuses, "TODO"), inProgress: statusCount(statuses, "IN_PROGRESS"), completed: statusCount(statuses, "COMPLETED"), overdue };
@@ -130,7 +137,10 @@ export class DashboardRepository {
         ...(p.updatedAt > p.createdAt ? [{ id: p.id + "-updated", date: p.updatedAt, description: "Project updated", title: p.name, href: "/projects/" + p.id, user: null }] : []),
       ]),
       ...comments.map((c) => ({ id: c.id, date: c.createdAt, description: "Commented on", title: c.task.title, href: "/tasks/" + c.task.id, user: c.author })),
+<<<<<<< HEAD
       ...activity.map((a) => ({ id: a.id, date: a.createdAt, description: a.description, title: a.task.title, href: "/tasks/" + a.task.id, user: a.actor })),
+=======
+>>>>>>> 91e1e8a0cebd15da6e5153c551d9ab33e4fbd04a
     ].filter((e) => !range || (e.date >= range.from && e.date < range.to)).sort((a, b) => b.date.getTime() - a.date.getTime()).slice(0, 20);
     return {
       role: actor.role, counts, priority, projectCounts: { total: projects.length, active: byProject.length },
