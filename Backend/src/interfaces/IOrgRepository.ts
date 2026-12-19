@@ -1,5 +1,6 @@
 // CONTRACT for "something that stores organizations, who is in them, and invites".
 import type { Role, UserSummary } from "../types/user.types.js";
+import type { Permission } from "../policies/permissions.js";
 
 export interface OrgSummary {
   id: string;
@@ -8,6 +9,8 @@ export interface OrgSummary {
   active: boolean; // false = an Admin turned off this user's access here
   memberCount: number;
   createdAt: Date;
+  permissions?: Permission[];
+  customRoleName?: string | null;
 }
 
 export interface OrgMemberRecord {
@@ -15,6 +18,9 @@ export interface OrgMemberRecord {
   role: Role;
   active: boolean;
   joinedAt: Date;
+  customRoleId?: string | null;
+  customRoleName?: string | null;
+  lastLoginAt?: Date | null;
 }
 
 export type MemberStatus = "active" | "deactivated";
@@ -34,9 +40,9 @@ export interface IOrgRepository {
   /** Creates the org and makes the creator its Admin. */
   create(name: string, creatorId: string): Promise<OrgSummary>;
   findById(orgId: string): Promise<{ id: string; name: string; createdAt: Date } | null>;
-  rename(orgId: string, name: string): Promise<void>;
+  rename(orgId: string, name: string, adminId: string): Promise<void>;
 
-  findMembership(orgId: string, userId: string): Promise<{ role: Role; active: boolean } | null>;
+  findMembership(orgId: string, userId: string): Promise<{ role: Role; active: boolean; permissions: Permission[]; customRoleId: string | null } | null>;
   /** One page of members (Admins first), optionally filtered by name/email and by one or more roles. */
   members(
     orgId: string,
@@ -49,10 +55,10 @@ export interface IOrgRepository {
   /** Active Admins only (a deactivated Admin can't manage anything). */
   countAdmins(orgId: string): Promise<number>;
   /** Turns a member's access to this org off (true) or back on (false). */
-  setDeactivated(orgId: string, userId: string, deactivated: boolean): Promise<void>;
-  setRole(orgId: string, userId: string, role: Role): Promise<void>;
+  setDeactivated(orgId: string, userId: string, deactivated: boolean, adminId: string): Promise<void>;
+  setRole(orgId: string, userId: string, role: Role, adminId: string): Promise<void>;
   /** Removes them from the org, from its projects, and unassigns their tasks there. */
-  removeMember(orgId: string, userId: string): Promise<void>;
+  removeMember(orgId: string, userId: string, adminId?: string): Promise<void>;
 
   listInvites(orgId: string): Promise<InviteRecord[]>;
   findInvite(id: string): Promise<InviteRecord | null>;

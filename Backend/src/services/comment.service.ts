@@ -43,7 +43,7 @@ export class CommentService {
     const task = await this.tasks.loadVisible(actor, taskId);
     const ctx = taskContext(task);
     if (!canComment(actor, ctx)) {
-      throw new ForbiddenError("Your role is read-only (User): you can read comments but not add them");
+      throw new ForbiddenError("You don't have permission to add comments to this task");
     }
     const comment = await this.comments.create({ taskId, userId: actor.id, body });
     return toCommentDTO(comment, actor, ctx);

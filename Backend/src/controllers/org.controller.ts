@@ -4,6 +4,7 @@ import type { OrgService } from "../services/org.service.js";
 import { getActor } from "../middleware/requireAuth.js";
 import { UnauthorizedError } from "../utils/AppError.js";
 import { inviteSchema, membersQuery, memberStatusSchema, orgNameSchema, setRoleSchema } from "../validators/app.validators.js";
+import { recordAudit } from "../repositories/audit.repository.js";
 
 function userId(req: Request): string {
   if (!req.userId) throw new UnauthorizedError();
@@ -76,6 +77,7 @@ export class OrgController {
   invite = async (req: Request, res: Response) => {
     const { email, role } = inviteSchema.parse(req.body);
     const { invite: created, emailSent } = await this.orgs.invite(getActor(req), email, role);
+    await recordAudit(getActor(req), "USER_INVITED", created.id, { role });
     res.status(201).json({
       success: true,
       data: { invite: created, emailSent },
@@ -86,6 +88,7 @@ export class OrgController {
   // DELETE /org/invites/:id
   revokeInvite = async (req: Request<{ id: string }>, res: Response) => {
     await this.orgs.revokeInvite(getActor(req), req.params.id);
+    await recordAudit(getActor(req), "INVITE_REVOKED", req.params.id);
     res.json({ success: true, message: "Invitation cancelled" });
   };
 

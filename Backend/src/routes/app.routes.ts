@@ -11,6 +11,7 @@ import type { ProjectController } from "../controllers/project.controller.js";
 import type { TaskController } from "../controllers/task.controller.js";
 import type { OrgController } from "../controllers/org.controller.js";
 import { requireRole } from "../middleware/requireRole.js";
+import { requirePermission } from "../middleware/requirePermission.js";
 
 type Guards = RequestHandler[];
 
@@ -18,15 +19,15 @@ export function createProjectRouter(c: ProjectController, inOrg: Guards): Router
   const router = Router();
   router.use(...inOrg);
 
-  router.get("/", c.list);
-  router.post("/", c.create);
-  router.get("/:id", c.get);
-  router.patch("/:id", c.update);
-  router.delete("/:id", c.delete);
+  router.get("/", requirePermission("projects:read"), c.list);
+  router.post("/", requirePermission("projects:create"), c.create);
+  router.get("/:id", requirePermission("projects:read"), c.get);
+  router.patch("/:id", requirePermission("projects:read"), c.update);
+  router.delete("/:id", requirePermission("projects:delete"), c.delete);
 
-  router.get("/:id/members", c.listMembers);
-  router.post("/:id/members", c.addMember);
-  router.delete("/:id/members/:userId", c.removeMember);
+  router.get("/:id/members", requirePermission("projects:read"), c.listMembers);
+  router.post("/:id/members", requirePermission("teams:manage"), c.addMember);
+  router.delete("/:id/members/:userId", requirePermission("teams:manage"), c.removeMember);
 
   return router;
 }
@@ -35,14 +36,14 @@ export function createTaskRouter(c: TaskController, inOrg: Guards): Router {
   const router = Router();
   router.use(...inOrg);
 
-  router.get("/", c.list);
-  router.post("/", c.create);
-  router.get("/:id", c.get);
-  router.patch("/:id", c.update);
-  router.delete("/:id", c.delete);
+  router.get("/", requirePermission("tasks:read"), c.list);
+  router.post("/", requirePermission("tasks:create"), c.create);
+  router.get("/:id", requirePermission("tasks:read"), c.get);
+  router.patch("/:id", requirePermission("tasks:update"), c.update);
+  router.delete("/:id", requirePermission("tasks:delete"), c.delete);
 
-  router.get("/:id/comments", c.listComments);
-  router.post("/:id/comments", c.addComment);
+  router.get("/:id/comments", requirePermission("tasks:read"), c.listComments);
+  router.post("/:id/comments", requirePermission("comments:write"), c.addComment);
 
   return router;
 }
@@ -51,16 +52,16 @@ export function createCommentRouter(c: TaskController, inOrg: Guards): Router {
   const router = Router();
   router.use(...inOrg);
 
-  router.patch("/:id", c.updateComment);
-  router.delete("/:id", c.deleteComment);
+  router.patch("/:id", requirePermission("comments:write"), c.updateComment);
+  router.delete("/:id", requirePermission("comments:write"), c.deleteComment);
 
   return router;
 }
 
 export function createDashboardRouter(c: TaskController, inOrg: Guards): Router {
   const router = Router();
-  router.get("/", ...inOrg, c.dashboard);
-  router.get("/analytics", ...inOrg, c.analytics);
+  router.get("/", ...inOrg, requirePermission("reports:view", "tasks:read", "projects:read"), c.dashboard);
+  router.get("/analytics", ...inOrg, requirePermission("reports:view", "tasks:read", "projects:read"), c.analytics);
   return router;
 }
 
@@ -93,14 +94,14 @@ export function createOrgRouter(c: OrgController, inOrg: Guards): Router {
   router.patch("/", admin, c.rename);
   router.post("/leave", c.leave);
 
-  router.get("/members", c.members);
-  router.patch("/members/:userId/role", admin, c.setRole);
-  router.patch("/members/:userId/status", admin, c.updateStatus);
-  router.delete("/members/:userId", admin, c.removeMember);
+  router.get("/members", requirePermission("users:read"), c.members);
+  router.patch("/members/:userId/role", admin, requirePermission("roles:manage"), c.setRole);
+  router.patch("/members/:userId/status", admin, requirePermission("users:update"), c.updateStatus);
+  router.delete("/members/:userId", admin, requirePermission("users:delete"), c.removeMember);
 
-  router.get("/invites", admin, c.listInvites);
-  router.post("/invites", admin, c.invite);
-  router.delete("/invites/:id", admin, c.revokeInvite);
+  router.get("/invites", admin, requirePermission("users:read"), c.listInvites);
+  router.post("/invites", admin, requirePermission("users:create"), c.invite);
+  router.delete("/invites/:id", admin, requirePermission("users:delete"), c.revokeInvite);
 
   return router;
 }

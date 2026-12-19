@@ -9,6 +9,8 @@ import type {
 } from "../types/project.types.js";
 import { ConflictError } from "../utils/AppError.js";
 import { personSelect, projectVisibilityWhere, toPerson } from "./selects.js";
+import type { Actor } from "../types/user.types.js";
+import { auditData } from "./audit.repository.js";
 
 const projectInclude = {
   owner: { select: personSelect },
@@ -60,8 +62,11 @@ export class PrismaProjectRepository implements IProjectRepository {
     return toRecord(await this.db.project.update({ where: { id }, data, include: projectInclude }));
   }
 
-  async delete(id: string): Promise<void> {
-    await this.db.project.delete({ where: { id } }); // members, tasks and comments cascade
+  async delete(id: string, actor: Actor): Promise<void> {
+    await this.db.$transaction([
+      this.db.project.delete({ where: { id } }),
+      this.db.auditLog.create({ data: auditData(actor, "PROJECT_DELETED", id) }),
+    ]);
   }
 
   async addMember(projectId: string, userId: string): Promise<void> {

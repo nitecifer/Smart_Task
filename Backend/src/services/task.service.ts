@@ -91,7 +91,7 @@ export function taskContext(t: TaskRecord): TaskAccessContext {
   return {
     userId: t.userId,
     assigneeId: t.assigneeId,
-    project: t.project ? { ownerId: t.project.ownerId, memberIds: t.project.memberIds } : null,
+    project: t.project ? { ownerId: t.project.ownerId, memberIds: t.project.memberIds, isPrivate: t.project.isPrivate } : null,
   };
 }
 
@@ -151,7 +151,7 @@ export class TaskService {
 
     const ctx = project ? projectContext(project) : null;
     if (!canCreateTaskIn(actor, ctx)) {
-      throw new ForbiddenError(actor.role === "VIEWER" ? "Your role is read-only (User), so you can't create tasks" : "You can't add tasks to this project");
+      throw new ForbiddenError("You can't add tasks to this project");
     }
 
     if (input.assigneeId) {
@@ -179,7 +179,7 @@ export class TaskService {
       throw new BadRequestError("This project is archived. Restore it before changing its tasks.");
     }
     if (!canEditTask(actor, ctx)) {
-      throw new ForbiddenError(actor.role === "VIEWER" ? "Your role is read-only (User), so you can't change tasks" : "You can't change this task");
+      throw new ForbiddenError("You can't change this task");
     }
 
     if (input.assigneeId !== undefined && input.assigneeId !== task.assigneeId) {
@@ -210,7 +210,7 @@ export class TaskService {
     if (!canDeleteTask(actor, taskContext(task))) {
       throw new ForbiddenError("Only the task's creator, the project owner or an Admin can delete it");
     }
-    await this.tasks.delete(id);
+    await this.tasks.delete(id, actor);
   }
 
   async dashboard(actor: Actor) {
@@ -230,7 +230,7 @@ export class TaskService {
       this.tasks.recentlyUpdated(scope, DASHBOARD_LIST_SIZE),
       this.tasks.progressByProject(scope),
       this.projects.list(scope, { includeArchived: false }),
-      this.tasks.openAssignedTo(actor.id, actor.orgId, DASHBOARD_LIST_SIZE),
+      this.tasks.openAssignedTo(scope, DASHBOARD_LIST_SIZE),
       this.tasks.insights(scope, weekAgo, dayStart, dayEnd),
       this.tasks.dueBetween(scope, dayStart, dayEnd, DASHBOARD_TODAY_LIMIT),
       this.tasks.workload(scope, DASHBOARD_WORKLOAD_LIMIT),
@@ -281,7 +281,7 @@ function assertAssignable(project: ProjectRecord, assigneeId: string): void {
   if (!person.active) {
     throw new BadRequestError("That person has been deactivated in this organization, so they can't be assigned tasks");
   }
-  if (person.role === "VIEWER") {
-    throw new BadRequestError("People with the read-only User role can't be assigned tasks");
+  if (person.role === "VIEWER" || !person.permissions?.includes("tasks:update")) {
+    throw new BadRequestError("That person does not have permission to work on assigned tasks");
   }
 }

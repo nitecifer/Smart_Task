@@ -20,11 +20,15 @@ import {
 } from "../validators/auth.validators.js";
 import { AUTH_COOKIE_NAME, authCookieOptions, clearAuthCookieOptions } from "../config/cookie.js";
 import { UnauthorizedError } from "../utils/AppError.js";
+import { recordLogin } from "../repositories/audit.repository.js";
+import type { ITokenService } from "../interfaces/ITokenService.js";
+import { revokeSession } from "../repositories/session.repository.js";
 
 export class AuthController {
   constructor(
     private readonly authService: AuthService,
     private readonly passwordReset: PasswordResetService,
+    private readonly tokens: ITokenService,
   ) {}
 
   // POST /auth/forgot-password  { email }
@@ -59,13 +63,20 @@ export class AuthController {
   login = async (req: Request, res: Response) => {
     const input = loginSchema.parse(req.body);
     const { user, token } = await this.authService.login(input);
+    await recordLogin(user.id);
 
     res.cookie(AUTH_COOKIE_NAME, token, authCookieOptions);
     res.json({ success: true, data: { user } });
   };
 
   // POST /auth/logout
-  logout = async (_req: Request, res: Response) => {
+  logout = async (req: Request, res: Response) => {
+    const token = req.cookies?.[AUTH_COOKIE_NAME];
+    if (typeof token === "string") {
+      let expiresAt: number | undefined;
+      try { expiresAt = this.tokens.verify(token).expiresAt; } catch { /* Expired or invalid token. */ }
+      if (expiresAt) await revokeSession(token, expiresAt);
+    }
     res.clearCookie(AUTH_COOKIE_NAME, clearAuthCookieOptions);
     res.json({ success: true, message: "Logged out" });
   };

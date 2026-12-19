@@ -33,6 +33,7 @@ export const createProjectSchema = z.object({
   color,
   startDate: dateInput,
   deadline: dateInput,
+  isPrivate: z.boolean().optional(),
   // People in the org to add to the project straight away ("Assign to").
   memberIds: z.array(z.string().min(1)).max(100, "You can add up to 100 people at once").optional(),
 });

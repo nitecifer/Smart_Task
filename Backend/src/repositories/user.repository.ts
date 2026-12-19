@@ -5,6 +5,9 @@ import { Prisma, type PrismaClient } from "@prisma/client";
 import type { IUserRepository, UserActivityStats } from "../interfaces/IUserRepository.js";
 import type { CreateUserData, User } from "../types/user.types.js";
 import { ConflictError } from "../utils/AppError.js";
+import { effectivePermissions } from "../policies/permissions.js";
+import { projectVisibilityWhere, taskVisibilityWhere } from "./selects.js";
+import type { VisibilityScope } from "../types/project.types.js";
 
 export class PrismaUserRepository implements IUserRepository {
   // The Prisma client is passed in (injected), not imported directly.
@@ -48,12 +51,19 @@ export class PrismaUserRepository implements IUserRepository {
   }
 
   async activityStats(id: string): Promise<UserActivityStats> {
+    const memberships = await this.db.orgMembership.findMany({ where: { userId: id, deactivatedAt: null }, include: { customRole: true } });
+    const scopes = memberships.map(member => ({
+      scope: { kind: member.role === "ADMIN" ? "all" : "user", orgId: member.orgId, userId: id } as VisibilityScope,
+      permissions: effectivePermissions(member.role, member.customRole?.permissions),
+    }));
+    const projects: Prisma.ProjectWhereInput = { OR: scopes.filter(s => s.permissions.includes("projects:read")).map(s => projectVisibilityWhere(s.scope)) };
+    const tasks: Prisma.TaskWhereInput = { OR: scopes.filter(s => s.permissions.includes("tasks:read")).map(s => taskVisibilityWhere(s.scope)) };
     const [projectsOwned, projectsJoined, tasksCreated, assignedOpen, assignedCompleted] = await Promise.all([
-      this.db.project.count({ where: { ownerId: id, archived: false } }),
-      this.db.projectMember.count({ where: { userId: id, project: { archived: false } } }),
-      this.db.task.count({ where: { userId: id } }),
-      this.db.task.count({ where: { assigneeId: id, status: { not: "COMPLETED" } } }),
-      this.db.task.count({ where: { assigneeId: id, status: "COMPLETED" } }),
+      this.db.project.count({ where: { AND: [projects, { ownerId: id, archived: false }] } }),
+      this.db.projectMember.count({ where: { userId: id, project: { AND: [projects, { archived: false }] } } }),
+      this.db.task.count({ where: { AND: [tasks, { userId: id }] } }),
+      this.db.task.count({ where: { AND: [tasks, { assigneeId: id, status: { not: "COMPLETED" } }] } }),
+      this.db.task.count({ where: { AND: [tasks, { assigneeId: id, status: "COMPLETED" }] } }),
     ]);
     return { projectsOwned, projectsJoined, tasksCreated, assignedOpen, assignedCompleted };
   }

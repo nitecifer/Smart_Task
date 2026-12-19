@@ -43,6 +43,7 @@ model User {
   // Set when the password changes. Login tokens issued before this are rejected,
   // so a password reset signs the account out everywhere.
   passwordChangedAt DateTime?
+  lastLoginAt DateTime?
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
@@ -84,6 +85,9 @@ model Organization {
   invites     OrgInvite[]
   projects    Project[]
   tasks       Task[]
+  customRoles CustomRole[]
+  teams Team[]
+  auditLogs AuditLog[]
 }
 
 // "This person belongs to this org, with this role."
@@ -92,6 +96,9 @@ model OrgMembership {
   orgId     String
   userId    String
   role      Role     @default(MEMBER)
+  customRoleId String?
+  customRole CustomRole? @relation(fields: [customRoleId, orgId], references: [id, orgId], onDelete: Restrict)
+  teamMemberships TeamMembership[]
   // Set when an org Admin deactivates this person HERE (null = active).
   // They stay listed and keep their data, but can't use this org until reactivated.
   // Their account and other organizations are unaffected.
@@ -103,6 +110,65 @@ model OrgMembership {
 
   @@unique([orgId, userId]) // one membership per person per org
   @@index([userId])
+  @@index([customRoleId])
+}
+
+// System roles remain immutable. Custom roles are constrained to a non-admin
+// system role's resource scope and permission ceiling.
+model CustomRole {
+  id String @id @default(uuid())
+  orgId String
+  name String
+  description String @default("")
+  baseRole Role
+  permissions String[]
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  org Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  members OrgMembership[]
+  @@unique([id, orgId])
+  @@unique([orgId, name])
+}
+
+model Team {
+  id String @id @default(uuid())
+  orgId String
+  name String
+  createdAt DateTime @default(now())
+  org Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  members TeamMembership[]
+  @@unique([id, orgId])
+  @@unique([orgId, name])
+}
+
+model TeamMembership {
+  teamId String
+  orgId String
+  userId String
+  isLead Boolean @default(false)
+  team Team @relation(fields: [teamId, orgId], references: [id, orgId], onDelete: Cascade)
+  membership OrgMembership @relation(fields: [orgId, userId], references: [orgId, userId], onDelete: Cascade)
+  @@id([teamId, userId])
+  @@index([orgId, userId])
+}
+
+model AuditLog {
+  id String @id @default(uuid())
+  orgId String
+  actorId String?
+  event String
+  target String?
+  details Json?
+  createdAt DateTime @default(now())
+  org Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  @@index([orgId, createdAt])
+  @@index([orgId, event, createdAt])
+}
+
+model RevokedSession {
+  tokenHash String @id
+  expiresAt DateTime
+  @@index([expiresAt])
 }
 
 // A pending invitation. Accepting it creates an OrgMembership with this role;
@@ -129,6 +195,7 @@ model Project {
   description String?
   color       String?                        // optional, e.g. "#2f6fdb"
   archived    Boolean  @default(false)
+  isPrivate   Boolean  @default(false)
   startDate   DateTime?
   deadline    DateTime?
   ownerId     String
@@ -180,11 +247,34 @@ model Task {
   assignee User?     @relation("TaskAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
   comments Comment[]
   activities TaskActivity[]
+  checklist TaskChecklistItem[]
+  attachments TaskAttachment[]
 
   @@index([orgId])
   @@index([projectId])
   @@index([userId])
   @@index([assigneeId])
+}
+
+model TaskChecklistItem {
+  id String @id @default(uuid())
+  taskId String
+  title String
+  done Boolean @default(false)
+  createdAt DateTime @default(now())
+  task Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  @@index([taskId, createdAt])
+}
+model TaskAttachment {
+  id String @id @default(uuid())
+  taskId String
+  uploaderId String
+  name String
+  size Int
+  content Bytes
+  createdAt DateTime @default(now())
+  task Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  @@index([taskId, createdAt])
 }
 
 model TaskActivity {

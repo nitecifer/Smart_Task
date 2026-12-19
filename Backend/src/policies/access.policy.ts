@@ -17,14 +17,16 @@
 //              edits every task and deletes any comment in projects they own
 //   MEMBER     manages their own projects and tasks, works on tasks in
 //              projects they've been added to, edits their own comments
-//   VIEWER     read-only on projects they've been added to
+//   VIEWER     manages private personal work and reads explicitly shared projects
 import type { Actor } from "../types/user.types.js";
 import type { VisibilityScope } from "../types/project.types.js";
+import { hasPermission } from "./permissions.js";
 
 // What the rules need to know about a project.
 export interface ProjectAccessContext {
   ownerId: string;
   memberIds: string[];
+  isPrivate?: boolean;
 }
 
 // What the rules need to know about a task.
@@ -40,95 +42,101 @@ export interface CommentAccessContext {
 
 const isAdmin = (a: Actor) => a.role === "ADMIN";
 
-// A Viewer (shown as "User") never writes anything, even on things they created before their
-// role was changed. Every write rule starts with this check.
-const canWrite = (a: Actor) => a.role !== "VIEWER";
-
 const isOwner = (a: Actor, p: ProjectAccessContext) => p.ownerId === a.id;
 const isMember = (a: Actor, p: ProjectAccessContext) => p.memberIds.includes(a.id);
 const leads = (a: Actor, p: ProjectAccessContext) => a.role === "TEAM_LEAD" && isOwner(a, p);
 
 // ---------- Lists ----------
 
-// Admins see everything in their org; everyone else sees what they're part of.
+// Admin scope includes organization work and explicitly shared private work.
 export function visibilityScope(a: Actor): VisibilityScope {
-  return isAdmin(a) ? { kind: "all", orgId: a.orgId } : { kind: "user", userId: a.id, orgId: a.orgId };
+  return { kind: isAdmin(a) ? "all" : "user", orgId: a.orgId, userId: a.id };
 }
 
 // ---------- Projects ----------
 
 export function canCreateProject(a: Actor): boolean {
-  return canWrite(a);
+  return hasPermission(a, "projects:create");
 }
 
 export function canViewProject(a: Actor, p: ProjectAccessContext): boolean {
-  return isAdmin(a) || isOwner(a, p) || isMember(a, p);
+  return hasPermission(a, "projects:read") && (canSeeProject(a, p));
 }
 
+const canSeeProject = (a: Actor, p: ProjectAccessContext) => (isAdmin(a) && !p.isPrivate) || isOwner(a, p) || isMember(a, p);
+
 export function canEditProject(a: Actor, p: ProjectAccessContext): boolean {
-  return canWrite(a) && (isAdmin(a) || isOwner(a, p));
+  return hasPermission(a, "projects:update") && (isAdmin(a) || isOwner(a, p));
 }
 
 export function canDeleteProject(a: Actor, p: ProjectAccessContext): boolean {
-  return canEditProject(a, p);
+  return hasPermission(a, "projects:delete") && (isAdmin(a) || isOwner(a, p));
+}
+
+export function canArchiveProject(a: Actor, p: ProjectAccessContext): boolean {
+  return hasPermission(a, "projects:archive") && (isAdmin(a) || isOwner(a, p));
 }
 
 // Only a Team Lead who owns the project (or an Admin) adds and removes people.
 export function canManageMembers(a: Actor, p: ProjectAccessContext): boolean {
-  return isAdmin(a) || leads(a, p);
+  return hasPermission(a, "teams:manage") && (isAdmin(a) || leads(a, p));
 }
 
 // ---------- Tasks ----------
 
 export function canViewTask(a: Actor, t: TaskAccessContext): boolean {
-  if (isAdmin(a)) return true;
+  if (!hasPermission(a, "tasks:read")) return false;
   // A removed project member must lose access to its tasks, even ones they
   // created. Personal tasks remain visible to their creator or assignee.
-  if (t.project !== null) return canViewProject(a, t.project);
+  if (t.project !== null) return canSeeProject(a, t.project);
   return t.userId === a.id || t.assigneeId === a.id;
 }
 
 // project = null means a personal task.
 export function canCreateTaskIn(a: Actor, project: ProjectAccessContext | null): boolean {
-  if (!canWrite(a)) return false;
+  if (!hasPermission(a, "tasks:create")) return false;
   if (project === null) return true;
+  if (a.role === "VIEWER") return isOwner(a, project);
   return isAdmin(a) || isOwner(a, project) || isMember(a, project);
 }
 
 // Covers editing fields and moving the task on the Kanban board.
 export function canEditTask(a: Actor, t: TaskAccessContext): boolean {
   return (
-    canWrite(a) &&
+    hasPermission(a, "tasks:update") &&
+    (a.role !== "VIEWER" || (t.project ? isOwner(a, t.project) : t.userId === a.id)) &&
     (isAdmin(a) || t.userId === a.id || t.assigneeId === a.id || (t.project !== null && isOwner(a, t.project)))
   );
 }
 
 export function canDeleteTask(a: Actor, t: TaskAccessContext): boolean {
-  return canWrite(a) && (isAdmin(a) || t.userId === a.id || (t.project !== null && isOwner(a, t.project)));
+  return hasPermission(a, "tasks:delete") &&
+    (a.role !== "VIEWER" || (t.project ? isOwner(a, t.project) : t.userId === a.id)) &&
+    (isAdmin(a) || t.userId === a.id || (t.project !== null && isOwner(a, t.project)));
 }
 
 // Assigning only makes sense inside a project, and only its Team Lead or an Admin does it.
 export function canAssignTasks(a: Actor, project: ProjectAccessContext | null): boolean {
-  return project !== null && (isAdmin(a) || leads(a, project));
+  return hasPermission(a, "tasks:assign") && project !== null && (isAdmin(a) || leads(a, project));
 }
 
 // ---------- Comments ----------
 
 export function canComment(a: Actor, t: TaskAccessContext): boolean {
-  return canWrite(a) && canViewTask(a, t);
+  return hasPermission(a, "comments:write") && canViewTask(a, t);
 }
 
 export function canEditComment(a: Actor, c: CommentAccessContext): boolean {
-  return canWrite(a) && c.userId === a.id;
+  return hasPermission(a, "comments:write") && c.userId === a.id;
 }
 
 export function canDeleteComment(a: Actor, c: CommentAccessContext, t: TaskAccessContext): boolean {
-  return canWrite(a) && (isAdmin(a) || c.userId === a.id || (t.project !== null && leads(a, t.project)));
+  return hasPermission(a, "comments:write") && (isAdmin(a) || c.userId === a.id || (t.project !== null && leads(a, t.project)));
 }
 
 // ---------- Users ----------
 
 // Invite people, change roles, remove people, rename the org.
 export function canManageOrg(a: Actor): boolean {
-  return isAdmin(a);
+  return hasPermission(a, "roles:manage") && isAdmin(a);
 }

@@ -7,6 +7,8 @@ export interface TokenPayload {
 // requireAuth reject tokens created before the password last changed.
 export interface VerifiedToken extends TokenPayload {
   issuedAt: number;
+  issuedAtMs: number;
+  expiresAt: number;
 }
 
 export interface ITokenService {

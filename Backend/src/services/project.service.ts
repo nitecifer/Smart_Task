@@ -6,6 +6,7 @@ import type { ITaskRepository } from "../interfaces/ITaskRepository.js";
 import type { IUserRepository } from "../interfaces/IUserRepository.js";
 import {
   canAssignTasks,
+  canArchiveProject,
   canCreateProject,
   canCreateTaskIn,
   canDeleteProject,
@@ -34,10 +35,11 @@ export interface CreateProjectInput {
   memberIds?: string[];
   startDate?: Date | null;
   deadline?: Date | null;
+  isPrivate?: boolean;
 }
 
 export function projectContext(p: ProjectRecord): ProjectAccessContext {
-  return { ownerId: p.ownerId, memberIds: p.members.map((m) => m.user.id) };
+  return { ownerId: p.ownerId, memberIds: p.members.map((m) => m.user.id), isPrivate: p.isPrivate };
 }
 
 // What the API sends back: the project plus what THIS actor may do with it,
@@ -50,6 +52,7 @@ export function toProjectDTO(p: ProjectRecord, actor: Actor) {
     description: p.description,
     color: p.color,
     archived: p.archived,
+    isPrivate: p.isPrivate,
     startDate: p.startDate,
     deadline: p.deadline,
     createdAt: p.createdAt,
@@ -58,6 +61,7 @@ export function toProjectDTO(p: ProjectRecord, actor: Actor) {
     members: p.members.map((m) => ({ ...m.user, addedAt: m.createdAt })),
     can: {
       edit: canEditProject(actor, ctx),
+      archive: canArchiveProject(actor, ctx),
       delete: canDeleteProject(actor, ctx),
       manageMembers: canManageMembers(actor, ctx),
       createTask: !p.archived && canCreateTaskIn(actor, ctx),
@@ -81,7 +85,9 @@ export class ProjectService {
   // and nobody sees who else was added. A failed email never undoes the
   // assignment; it's reported back instead.
   private async notifyAssigned(actor: Actor, project: ProjectRecord, userIds: string[]): Promise<EmailReport> {
-    const people = project.members.map((m) => m.user).filter((u) => userIds.includes(u.id));
+    const people = project.members.map((m) => m.user).filter((u) =>
+      userIds.includes(u.id) && u.active && u.permissions?.includes("projects:read"),
+    );
     if (people.length === 0) return { sent: 0, failed: [] };
     const [assigner, org] = await Promise.all([this.users.findById(actor.id), this.orgs.findById(actor.orgId)]);
     const results = await Promise.allSettled(
@@ -121,7 +127,7 @@ export class ProjectService {
 
   async create(actor: Actor, input: CreateProjectInput) {
     if (!canCreateProject(actor)) {
-      throw new ForbiddenError("Your role is read-only (User), so you can't create projects");
+      throw new ForbiddenError("You do not have permission to create projects");
     }
     // "Assign to": the creator owns it; these people are added as members.
     // Same rule as adding members later: Admins and Team Leads only.
@@ -140,14 +146,16 @@ export class ProjectService {
     if (input.startDate && input.deadline && input.startDate > input.deadline) {
       throw new BadRequestError("Deadline must be on or after the start date");
     }
-    const project = await this.projects.create({ ...input, memberIds, ownerId: actor.id, orgId: actor.orgId });
+    const project = await this.projects.create({ ...input, isPrivate: actor.role === "VIEWER" || input.isPrivate === true, memberIds, ownerId: actor.id, orgId: actor.orgId });
     const emails = await this.notifyAssigned(actor, project, memberIds);
     return { project: toProjectDTO(project, actor), emails };
   }
 
   async update(actor: Actor, id: string, input: UpdateProjectData) {
     const project = await this.loadVisible(actor, id);
-    if (!canEditProject(actor, projectContext(project))) {
+    const { archived, ...details } = input;
+    if ((archived !== undefined && !canArchiveProject(actor, projectContext(project))) ||
+        (Object.keys(details).length > 0 && !canEditProject(actor, projectContext(project)))) {
       throw new ForbiddenError("Only the project owner or an Admin can change this project");
     }
     const start = input.startDate === undefined ? project.startDate : input.startDate;
@@ -163,7 +171,7 @@ export class ProjectService {
     if (!canDeleteProject(actor, projectContext(project))) {
       throw new ForbiddenError("Only the project owner or an Admin can delete this project");
     }
-    await this.projects.delete(id);
+    await this.projects.delete(id, actor);
   }
 
   async addMember(actor: Actor, id: string, email: string) {

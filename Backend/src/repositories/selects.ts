@@ -4,6 +4,7 @@
 import type { Prisma } from "@prisma/client";
 import type { ProjectPerson, VisibilityScope } from "../types/project.types.js";
 import type { Role } from "../types/user.types.js";
+import { effectivePermissions } from "../policies/permissions.js";
 
 export const userSummarySelect = {
   id: true,
@@ -15,7 +16,8 @@ export const userSummarySelect = {
 // project's organization (roles are per org).
 export const personSelect = {
   ...userSummarySelect,
-  orgMemberships: { select: { orgId: true, role: true, deactivatedAt: true } },
+  isActive: true,
+  orgMemberships: { select: { orgId: true, role: true, deactivatedAt: true, customRole: { select: { permissions: true } } } },
 } satisfies Prisma.UserSelect;
 
 type PersonRow = Prisma.UserGetPayload<{ select: typeof personSelect }>;
@@ -24,15 +26,14 @@ type PersonRow = Prisma.UserGetPayload<{ select: typeof personSelect }>;
 export function toPerson(row: PersonRow, orgId: string): ProjectPerson {
   const m = row.orgMemberships.find((x) => x.orgId === orgId);
   const role: Role = m?.role ?? "VIEWER";
-  return { id: row.id, name: row.name, email: row.email, role, active: !!m && m.deactivatedAt === null };
+  return { id: row.id, name: row.name, email: row.email, role, active: row.isActive && !!m && m.deactivatedAt === null, permissions: m ? effectivePermissions(role, m.customRole?.permissions) : [] };
 }
 
 // Projects in this org that the user owns or has been added to (Admins: all of them).
 export function projectVisibilityWhere(scope: VisibilityScope): Prisma.ProjectWhereInput {
-  if (scope.kind === "all") return { orgId: scope.orgId };
   return {
     orgId: scope.orgId,
-    OR: [{ ownerId: scope.userId }, { members: { some: { userId: scope.userId } } }],
+    OR: [...(scope.kind === "all" ? [{ isPrivate: false }] : []), { ownerId: scope.userId }, { members: { some: { userId: scope.userId } } }],
   };
 }
 
@@ -40,7 +41,6 @@ export function projectVisibilityWhere(scope: VisibilityScope): Prisma.ProjectWh
 // they can currently see. Project access must be checked even for a task's
 // creator, because a removed member may still be recorded as its creator.
 export function taskVisibilityWhere(scope: VisibilityScope): Prisma.TaskWhereInput {
-  if (scope.kind === "all") return { orgId: scope.orgId };
   return {
     orgId: scope.orgId,
     OR: [

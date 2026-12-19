@@ -25,7 +25,7 @@ export function createRequireOrg(orgs: IOrgRepository): RequestHandler {
       return next(new ForbiddenError("Your access to this organization has been turned off by an Admin"));
     }
 
-    req.actor = { id: req.userId, role: membership.role, orgId };
+    req.actor = { id: req.userId, role: membership.role, orgId, permissions: membership.permissions };
     next();
   };
 }

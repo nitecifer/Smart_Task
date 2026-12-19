@@ -2,6 +2,7 @@
 // A JWT is a signed "ID card" containing the user's id. Because it is signed
 // with a secret, nobody can change it without us noticing.
 import jwt, { type SignOptions } from "jsonwebtoken";
+import { randomUUID } from "node:crypto";
 import type { ITokenService, TokenPayload, VerifiedToken } from "../interfaces/ITokenService.js";
 
 export class JwtTokenService implements ITokenService {
@@ -11,16 +12,17 @@ export class JwtTokenService implements ITokenService {
   ) {}
 
   sign(payload: TokenPayload): string {
-    return jwt.sign({ userId: payload.userId }, this.secret, {
+    return jwt.sign({ userId: payload.userId, issuedAtMs: Date.now() }, this.secret, {
       expiresIn: this.expiresIn as SignOptions["expiresIn"],
+      jwtid: randomUUID(),
     });
   }
 
   verify(token: string): VerifiedToken {
-    const decoded = jwt.verify(token, this.secret); // throws if invalid or expired
-    if (typeof decoded === "string" || typeof decoded.userId !== "string" || typeof decoded.iat !== "number") {
+    const decoded = jwt.verify(token, this.secret, { algorithms: ["HS256"] }); // throws if invalid or expired
+    if (typeof decoded === "string" || typeof decoded.userId !== "string" || typeof decoded.iat !== "number" || typeof decoded.exp !== "number") {
       throw new Error("Malformed token");
     }
-    return { userId: decoded.userId, issuedAt: decoded.iat };
+    return { userId: decoded.userId, issuedAt: decoded.iat, issuedAtMs: typeof decoded.issuedAtMs === "number" ? decoded.issuedAtMs : decoded.iat * 1000, expiresAt: decoded.exp };
   }
 }

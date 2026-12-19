@@ -5,6 +5,8 @@ import cors from "cors";
 import cookieParser from "cookie-parser";
 import { env } from "./config/env.js";
 import { createAuthRouter } from "./routes/auth.routes.js";
+import { createAccessRouter } from "./routes/access.routes.js";
+import { createTaskExtrasRouter } from "./routes/task-extras.routes.js";
 import {
   createCommentRouter,
   createDashboardRouter,
@@ -16,7 +18,7 @@ import {
 } from "./routes/app.routes.js";
 import { errorHandler, notFound } from "./middleware/errorHandler.js";
 import { createRequestLogger } from "./middleware/requestLogger.js";
-import { authController, orgController, projectController, requireAuth, requireOrg, taskController } from "./container.js";
+import { authController, orgController, projectController, requireAuth, requireOrg, taskController, taskService } from "./container.js";
 
 export const app = express();
 
@@ -33,6 +35,7 @@ app.use(cors({ origin: env.CLIENT_URL, credentials: true }));
 app.use(createRequestLogger({ colors: !env.isProduction }));
 
 // 2. Parse JSON bodies into req.body (limit size to avoid huge payloads)
+app.use("/tasks/:taskId/attachments", express.json({ limit: "1mb" }));
 app.use(express.json({ limit: "100kb" }));
 
 // 3. Parse the Cookie header into req.cookies
@@ -52,8 +55,10 @@ app.use("/invites", createInvitesRouter(orgController, signedIn));
 
 // Inside the organization named by the X-Org-Id header
 const inOrg = [requireAuth, requireOrg];
+app.use("/org/access", createAccessRouter(inOrg));
 app.use("/org", createOrgRouter(orgController, inOrg));
 app.use("/projects", createProjectRouter(projectController, inOrg));
+app.use("/tasks", createTaskExtrasRouter(taskService, inOrg));
 app.use("/tasks", createTaskRouter(taskController, inOrg));
 app.use("/comments", createCommentRouter(taskController, inOrg));
 app.use("/dashboard", createDashboardRouter(taskController, inOrg));

@@ -42,7 +42,7 @@ export interface ITaskRepository {
   list(scope: VisibilityScope, filters: TaskQuery): Promise<{ tasks: TaskRecord[]; total: number }>;
   create(data: CreateTaskData, activity?: { actorId: string; description: string }[]): Promise<TaskRecord>;
   update(id: string, data: UpdateTaskData, activity?: { actorId: string; description: string }[]): Promise<TaskRecord>;
-  delete(id: string): Promise<void>;
+  delete(id: string, actor: import("../types/user.types.js").Actor): Promise<void>;
   /** Clears the assignee on every task in a project assigned to this user. */
   unassignInProject(projectId: string, userId: string): Promise<void>;
   counts(scope: VisibilityScope, overdueBefore: Date): Promise<TaskCounts>;
@@ -51,7 +51,7 @@ export interface ITaskRepository {
   /** Status counts for each non-archived project with visible tasks. */
   progressByProject(scope: VisibilityScope): Promise<ProjectProgressRow[]>;
   /** Open (not completed) tasks assigned to this user, soonest due first. */
-  openAssignedTo(userId: string, orgId: string, limit: number): Promise<TaskRecord[]>;
+  openAssignedTo(scope: VisibilityScope, limit: number): Promise<TaskRecord[]>;
   insights(scope: VisibilityScope, since: Date, dayStart: Date, dayEnd: Date): Promise<TaskInsights>;
   /** Every task due between the two times (any status). */
   dueBetween(scope: VisibilityScope, start: Date, end: Date, limit: number): Promise<TaskRecord[]>;

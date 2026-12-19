@@ -9,12 +9,14 @@ import type {
   VisibilityScope,
 } from "../types/project.types.js";
 import { taskVisibilityWhere, userSummarySelect } from "./selects.js";
+import type { Actor } from "../types/user.types.js";
+import { auditData } from "./audit.repository.js";
 
 const taskInclude = {
   creator: { select: userSummarySelect },
   assignee: { select: userSummarySelect },
   project: {
-    select: { id: true, name: true, ownerId: true, archived: true, members: { select: { userId: true } } },
+    select: { id: true, name: true, ownerId: true, archived: true, isPrivate: true, members: { select: { userId: true } } },
   },
 } satisfies Prisma.TaskInclude;
 
@@ -31,6 +33,7 @@ function toRecord(row: TaskRow): TaskRecord {
           name: project.name,
           ownerId: project.ownerId,
           archived: project.archived,
+          isPrivate: project.isPrivate,
           memberIds: project.members.map((m) => m.userId),
         }
       : null,
@@ -83,8 +86,11 @@ export class PrismaTaskRepository implements ITaskRepository {
     return toRecord(await this.db.task.update({ where: { id }, data: { ...data, activities: { create: activity } }, include: taskInclude }));
   }
 
-  async delete(id: string): Promise<void> {
-    await this.db.task.delete({ where: { id } }); // comments cascade
+  async delete(id: string, actor: Actor): Promise<void> {
+    await this.db.$transaction([
+      this.db.task.delete({ where: { id } }),
+      this.db.auditLog.create({ data: auditData(actor, "TASK_DELETED", id) }),
+    ]);
   }
 
   async unassignInProject(projectId: string, userId: string): Promise<void> {
@@ -133,9 +139,9 @@ export class PrismaTaskRepository implements ITaskRepository {
     return [...byProject.values()];
   }
 
-  async openAssignedTo(userId: string, orgId: string, limit: number): Promise<TaskRecord[]> {
+  async openAssignedTo(scope: VisibilityScope, limit: number): Promise<TaskRecord[]> {
     const rows = await this.db.task.findMany({
-      where: { orgId, assigneeId: userId, status: { not: "COMPLETED" } },
+      where: { AND: [taskVisibilityWhere(scope), { assigneeId: scope.userId, status: { not: "COMPLETED" } }] },
       include: taskInclude,
       orderBy: [{ dueDate: { sort: "asc", nulls: "last" } }, { createdAt: "desc" }],
       take: limit,

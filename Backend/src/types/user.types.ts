@@ -40,6 +40,7 @@ export interface Actor {
   id: string;
   role: Role;
   orgId: string;
+  permissions?: import("../policies/permissions.js").Permission[];
 }
 
 // The data needed to create a user in the database.

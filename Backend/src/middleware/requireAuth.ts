@@ -15,6 +15,7 @@ import type { IUserRepository } from "../interfaces/IUserRepository.js";
 import { AUTH_COOKIE_NAME } from "../config/cookie.js";
 import type { Actor } from "../types/user.types.js";
 import { UnauthorizedError } from "../utils/AppError.js";
+import { isRevoked } from "../repositories/session.repository.js";
 
 // Tell TypeScript that Request objects can carry the signed-in user.
 declare global {
@@ -34,12 +35,13 @@ export function createRequireAuth(tokens: ITokenService, users: IUserRepository)
     }
 
     let userId: string;
-    let issuedAt: number;
+    let issuedAtMs: number;
     try {
-      ({ userId, issuedAt } = tokens.verify(token));
+      ({ userId, issuedAtMs } = tokens.verify(token));
     } catch {
       return next(new UnauthorizedError("Session expired or invalid, please log in again"));
     }
+    if (await isRevoked(token)) return next(new UnauthorizedError("Session has been signed out"));
 
     const user = await users.findById(userId);
     if (!user || !user.isActive) {
@@ -48,7 +50,7 @@ export function createRequireAuth(tokens: ITokenService, users: IUserRepository)
 
     // A password reset ends every session that started before it.
     // (JWT times are whole seconds, so compare in seconds.)
-    if (user.passwordChangedAt && issuedAt < Math.floor(user.passwordChangedAt.getTime() / 1000)) {
+    if (user.passwordChangedAt && issuedAtMs < user.passwordChangedAt.getTime()) {
       return next(new UnauthorizedError("Your password was changed, please log in again"));
     }
 

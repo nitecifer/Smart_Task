@@ -49,7 +49,7 @@ export const emailService: IEmailService = env.SMTP
 // Business services
 const authService = new AuthService(userRepository, passwordHasher, tokenService);
 const projectService = new ProjectService(projectRepository, userRepository, taskRepository, orgRepository, emailService, env.CLIENT_URL);
-const taskService = new TaskService(taskRepository, projectRepository);
+export const taskService = new TaskService(taskRepository, projectRepository);
 const commentService = new CommentService(commentRepository, taskService);
 const orgService = new OrgService(orgRepository, userRepository, emailService, env.CLIENT_URL);
 const passwordResetService = new PasswordResetService(
@@ -61,7 +61,7 @@ const passwordResetService = new PasswordResetService(
 );
 
 // HTTP layer
-export const authController = new AuthController(authService, passwordResetService);
+export const authController = new AuthController(authService, passwordResetService, tokenService);
 export const projectController = new ProjectController(projectService);
 export const taskController = new TaskController(taskService, commentService, new DashboardRepository(prisma));
 export const orgController = new OrgController(orgService);

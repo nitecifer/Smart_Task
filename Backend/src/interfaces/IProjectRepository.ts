@@ -11,7 +11,7 @@ export interface IProjectRepository {
   list(scope: VisibilityScope, options: { includeArchived: boolean }): Promise<ProjectRecord[]>;
   create(data: CreateProjectData): Promise<ProjectRecord>;
   update(id: string, data: UpdateProjectData): Promise<ProjectRecord>;
-  delete(id: string): Promise<void>;
+  delete(id: string, actor: import("../types/user.types.js").Actor): Promise<void>;
   /** Throws ConflictError if the user is already a member. */
   addMember(projectId: string, userId: string): Promise<void>;
   /** Returns false if they weren't a member. */

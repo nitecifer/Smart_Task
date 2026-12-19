@@ -41,12 +41,12 @@ export class OrgService {
   async current(actor: Actor) {
     const org = await this.orgs.findById(actor.orgId);
     if (!org) throw new NotFoundError("Organization not found");
-    return { ...org, role: actor.role };
+    return { ...org, role: actor.role, permissions: actor.permissions };
   }
 
   async rename(actor: Actor, name: string) {
     this.assertAdmin(actor);
-    await this.orgs.rename(actor.orgId, name);
+    await this.orgs.rename(actor.orgId, name, actor.id);
     return this.current(actor);
   }
 
@@ -64,14 +64,14 @@ export class OrgService {
       this.orgs.members(actor.orgId, opts),
       this.orgs.roleCounts(actor.orgId),
     ]);
-    return { members, total, page: opts.page, pageSize: opts.pageSize, roleCounts };
+    return { members: members.map(member => ({ ...member, lastLoginAt: actor.role === "ADMIN" ? member.lastLoginAt : undefined })), total, page: opts.page, pageSize: opts.pageSize, roleCounts };
   }
 
   async setRole(actor: Actor, userId: string, role: Role): Promise<void> {
     this.assertAdmin(actor);
     if (userId === actor.id) throw new BadRequestError("You can't change your own role");
     if (!(await this.orgs.findMembership(actor.orgId, userId))) throw new NotFoundError("That person isn't in this organization");
-    await this.orgs.setRole(actor.orgId, userId, role);
+    await this.orgs.setRole(actor.orgId, userId, role, actor.id);
   }
 
   // Deactivate = turn off this person's access to this org, keeping their
@@ -86,14 +86,14 @@ export class OrgService {
     this.assertAdmin(actor);
     if (userId === actor.id) throw new BadRequestError("You can't deactivate yourself");
     if (!(await this.orgs.findMembership(actor.orgId, userId))) throw new NotFoundError("That person isn't in this organization");
-    await this.orgs.setDeactivated(actor.orgId, userId, !active);
+    await this.orgs.setDeactivated(actor.orgId, userId, !active, actor.id);
   }
 
   async removeMember(actor: Actor, userId: string): Promise<void> {
     this.assertAdmin(actor);
     if (userId === actor.id) throw new BadRequestError("To remove yourself, use Leave organization");
     if (!(await this.orgs.findMembership(actor.orgId, userId))) throw new NotFoundError("That person isn't in this organization");
-    await this.orgs.removeMember(actor.orgId, userId);
+    await this.orgs.removeMember(actor.orgId, userId, actor.id);
   }
 
   // ---------- Invites (Admin side) ----------

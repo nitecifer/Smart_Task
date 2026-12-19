@@ -2,7 +2,7 @@ import type { Role, UserSummary } from "./user.types.js";
 
 // Someone shown inside a project, with their role in that project's org.
 // `active` is false when an Admin has deactivated them in this org.
-export type ProjectPerson = UserSummary & { role: Role; active: boolean };
+export type ProjectPerson = UserSummary & { role: Role; active: boolean; permissions?: import("../policies/permissions.js").Permission[] };
 
 export const TASK_STATUSES = ["TODO", "IN_PROGRESS", "COMPLETED"] as const;
 export type TaskStatus = (typeof TASK_STATUSES)[number];
@@ -24,6 +24,7 @@ export interface ProjectRecord {
   description: string | null;
   color: string | null;
   archived: boolean;
+  isPrivate: boolean;
   startDate: Date | null;
   deadline: Date | null;
   ownerId: string;
@@ -39,6 +40,7 @@ export interface CreateProjectData {
   color?: string | null;
   ownerId: string;
   orgId: string;
+  isPrivate?: boolean;
   startDate?: Date | null;
   deadline?: Date | null;
   memberIds?: string[]; // people added to the project right away
@@ -61,6 +63,7 @@ export interface TaskProjectRef {
   name: string;
   ownerId: string;
   archived: boolean;
+  isPrivate: boolean;
   memberIds: string[];
 }
 
@@ -146,7 +149,7 @@ export interface TaskQuery {
 // "Which rows may this person see?" — decided by the access policy,
 // turned into a database query by the repository.
 // Always limited to one organization.
-export type VisibilityScope = { kind: "all"; orgId: string } | { kind: "user"; userId: string; orgId: string };
+export type VisibilityScope = { kind: "all" | "user"; orgId: string; userId: string };
 
 // ---------- Comments ----------
 

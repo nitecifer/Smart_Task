@@ -20,9 +20,11 @@ async function main() {
     await db.user.upsert({ where: { id }, update: { passwordHash }, create: { id, name: role, email: id + "@example.test", passwordHash } });
     await db.orgMembership.upsert({
       where: { orgId_userId: { orgId: "dashboard-test-org", userId: id } },
-      update: { role }, create: { orgId: "dashboard-test-org", userId: id, role },
+      update: { role, customRoleId: null, deactivatedAt: null }, create: { orgId: "dashboard-test-org", userId: id, role },
     });
   }
+  await db.organization.upsert({ where: { id: "dashboard-other-org" }, update: {}, create: { id: "dashboard-other-org", name: "Separate test organization" } });
+  await db.orgMembership.upsert({ where: { orgId_userId: { orgId: "dashboard-other-org", userId: "dashboard-admin" } }, update: { role: "ADMIN", customRoleId: null, deactivatedAt: null }, create: { orgId: "dashboard-other-org", userId: "dashboard-admin", role: "ADMIN" } });
   const project = { orgId: "dashboard-test-org", ownerId: "dashboard-team_lead", name: "Launch", startDate: date(-10), deadline: date(5) };
   await db.project.upsert({ where: { id: "dashboard-launch" }, update: project, create: { id: "dashboard-launch", ...project, members: { create: [{ userId: "dashboard-member" }, { userId: "dashboard-viewer" }] } } });
   const privateProject = { orgId: "dashboard-test-org", ownerId: "dashboard-admin", name: "Private project" };
