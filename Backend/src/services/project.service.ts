@@ -20,6 +20,8 @@ import type { ProjectRecord, UpdateProjectData } from "../types/project.types.js
 import type { Actor } from "../types/user.types.js";
 import { BadRequestError, ForbiddenError, NotFoundError } from "../utils/AppError.js";
 import { projectAssignedEmail } from "../emails/templates.js";
+import { prisma } from "../lib/prisma.js";
+import { notify } from "../repositories/notification.repository.js";
 import type { IEmailService } from "../interfaces/IEmailService.js";
 
 // How the "you were added" emails went: shown to the person who assigned.
@@ -53,6 +55,7 @@ export function toProjectDTO(p: ProjectRecord, actor: Actor) {
     color: p.color,
     archived: p.archived,
     isPrivate: p.isPrivate,
+    workflow: p.workflow,
     startDate: p.startDate,
     deadline: p.deadline,
     createdAt: p.createdAt,
@@ -91,8 +94,11 @@ export class ProjectService {
     if (people.length === 0) return { sent: 0, failed: [] };
     const [assigner, org] = await Promise.all([this.users.findById(actor.id), this.orgs.findById(actor.orgId)]);
     const results = await Promise.allSettled(
-      people.map((person) =>
-        this.email.send({
+      people.map(async (person) => {
+        const preferences = await prisma.notificationPreference.findUnique({ where: { userId: person.id } });
+        await notify(prisma, { orgId: actor.orgId, userId: person.id, projectId: project.id, category: "PROJECT", message: "You were added to a project", dedupeKey: `project:${project.id}:${project.members.find(member => member.user.id === person.id)?.createdAt.getTime()}`, emailAttemptedAt: new Date() });
+        if (preferences && (!preferences.email || preferences.muted.includes("PROJECT"))) return false;
+        await this.email.send({
           to: person.email,
           ...projectAssignedEmail({
             name: person.name,
@@ -103,8 +109,9 @@ export class ProjectService {
             assignerName: assigner?.name ?? "Someone",
             projectUrl: `${this.clientUrl}/projects/${project.id}`,
           }),
-        }),
-      ),
+        });
+        return true;
+      }),
     );
     const failed: string[] = [];
     results.forEach((r, i) => {
@@ -113,7 +120,7 @@ export class ProjectService {
         console.error(`Project email to ${people[i].email} failed:`, r.reason instanceof Error ? r.reason.message : r.reason);
       }
     });
-    return { sent: people.length - failed.length, failed };
+    return { sent: results.filter(result => result.status === "fulfilled" && result.value).length, failed };
   }
 
   async list(actor: Actor, includeArchived: boolean) {

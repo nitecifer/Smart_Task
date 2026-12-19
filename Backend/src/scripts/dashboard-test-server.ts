@@ -41,6 +41,15 @@ async function main() {
   }
   await db.$disconnect();
   const { app } = await import("../app.js");
+  const { processAutomation } = await import("../services/automation.service.js");
+  let working = false;
+  setInterval(async () => {
+    if (working) return;
+    working = true;
+    try { await processAutomation(); }
+    catch (error) { console.error("Test automation tick failed", error); }
+    finally { working = false; }
+  }, 750).unref();
   app.listen(5015, "127.0.0.1", () => console.log("Dashboard test API ready"));
 }
 

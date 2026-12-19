@@ -196,6 +196,7 @@ model Project {
   color       String?                        // optional, e.g. "#2f6fdb"
   archived    Boolean  @default(false)
   isPrivate   Boolean  @default(false)
+  workflow    Json?
   startDate   DateTime?
   deadline    DateTime?
   ownerId     String
@@ -249,11 +250,27 @@ model Task {
   activities TaskActivity[]
   checklist TaskChecklistItem[]
   attachments TaskAttachment[]
+  blockers TaskDependency[] @relation("BlockedTask")
+  blocking TaskDependency[] @relation("BlockingTask")
+  parentId String?
+  parent Task? @relation("Subtasks", fields: [parentId], references: [id], onDelete: SetNull)
+  subtasks Task[] @relation("Subtasks")
 
   @@index([orgId])
   @@index([projectId])
   @@index([userId])
   @@index([assigneeId])
+  @@index([parentId])
+  @@index([orgId, dueDate])
+}
+
+model TaskDependency {
+  taskId String
+  blockerId String
+  task Task @relation("BlockedTask", fields: [taskId], references: [id], onDelete: Cascade)
+  blocker Task @relation("BlockingTask", fields: [blockerId], references: [id], onDelete: Cascade)
+  @@id([taskId, blockerId])
+  @@index([blockerId])
 }
 
 model TaskChecklistItem {
@@ -296,9 +313,91 @@ model Comment {
   userId    String
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+  parentId String?
+  parent Comment? @relation("CommentReplies", fields: [parentId], references: [id], onDelete: SetNull)
+  replies Comment[] @relation("CommentReplies")
 
   task   Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
   author User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([taskId])
+  @@index([parentId])
+}
+
+model Notification {
+  id String @id @default(uuid())
+  orgId String
+  userId String
+  category String
+  taskId String?
+  projectId String?
+  message String
+  dedupeKey String
+  createdAt DateTime @default(now())
+  readAt DateTime?
+  emailAttemptedAt DateTime?
+  @@unique([orgId, userId, dedupeKey])
+  @@index([orgId, userId, readAt, createdAt])
+  @@index([emailAttemptedAt, createdAt])
+}
+
+model NotificationPreference {
+  userId String @id
+  muted String[] @default([])
+  email Boolean @default(false)
+}
+
+model CollaborationPresence {
+  orgId String
+  userId String
+  lastSeenAt DateTime
+  typingTaskId String?
+  typingUntil DateTime?
+  @@id([orgId, userId])
+  @@index([orgId, lastSeenAt])
+}
+
+model AutomationRule {
+  id String @id @default(uuid())
+  orgId String
+  projectId String
+  ownerId String
+  name String
+  enabled Boolean @default(true)
+  deletedAt DateTime?
+  config Json
+  nextRunAt DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  executions AutomationExecution[]
+  @@index([orgId, projectId])
+  @@index([enabled, nextRunAt])
+}
+
+model AutomationEvent {
+  id String @id @default(uuid())
+  orgId String
+  projectId String
+  taskId String
+  trigger String
+  snapshot Json
+  createdAt DateTime @default(now())
+  processedAt DateTime?
+  @@index([processedAt, createdAt])
+}
+
+model AutomationExecution {
+  id String @id @default(uuid())
+  ruleId String
+  key String
+  input Json
+  status String
+  error String?
+  durationMs Int @default(0)
+  attempts Int @default(1)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  rule AutomationRule @relation(fields: [ruleId], references: [id], onDelete: Restrict)
+  @@unique([ruleId, key])
+  @@index([ruleId, createdAt])
 }

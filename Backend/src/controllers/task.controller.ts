@@ -39,7 +39,8 @@ export class TaskController {
 
   // PATCH /tasks/:id
   update = async (req: Request<{ id: string }>, res: Response) => {
-    const task = await this.tasks.update(getActor(req), req.params.id, updateTaskSchema.parse(req.body));
+    const { expectedUpdatedAt, ...changes } = updateTaskSchema.parse(req.body);
+    const task = await this.tasks.update(getActor(req), req.params.id, changes, expectedUpdatedAt ? new Date(expectedUpdatedAt) : undefined);
     res.json({ success: true, data: { task } });
   };
 
@@ -57,15 +58,15 @@ export class TaskController {
 
   // POST /tasks/:id/comments  { body }
   addComment = async (req: Request<{ id: string }>, res: Response) => {
-    const { body } = commentSchema.parse(req.body);
-    const comment = await this.comments.create(getActor(req), req.params.id, body);
+    const { body, parentId } = commentSchema.parse(req.body);
+    const comment = await this.comments.create(getActor(req), req.params.id, body, parentId);
     res.status(201).json({ success: true, data: { comment } });
   };
 
   // PATCH /comments/:id  { body }
   updateComment = async (req: Request<{ id: string }>, res: Response) => {
-    const { body } = commentSchema.parse(req.body);
-    const comment = await this.comments.update(getActor(req), req.params.id, body);
+    const { body, expectedUpdatedAt } = commentSchema.parse(req.body);
+    const comment = await this.comments.update(getActor(req), req.params.id, body, expectedUpdatedAt ? new Date(expectedUpdatedAt) : undefined);
     res.json({ success: true, data: { comment } });
   };
 

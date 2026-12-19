@@ -18,6 +18,7 @@ export interface ProjectMemberRecord {
 }
 
 export interface ProjectRecord {
+  workflow?: import("@prisma/client").Prisma.JsonValue;
   id: string;
   orgId: string;
   name: string;
@@ -154,6 +155,7 @@ export type VisibilityScope = { kind: "all" | "user"; orgId: string; userId: str
 // ---------- Comments ----------
 
 export interface CommentRecord {
+  parentId: string | null;
   id: string;
   body: string;
   taskId: string;

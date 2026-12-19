@@ -171,7 +171,7 @@ export class TaskService {
     return toTaskDTO(task, actor);
   }
 
-  async update(actor: Actor, id: string, input: UpdateTaskData) {
+  async update(actor: Actor, id: string, input: UpdateTaskData, expectedUpdatedAt?: Date) {
     const task = await this.loadVisible(actor, id);
     const ctx = taskContext(task);
 
@@ -202,7 +202,10 @@ export class TaskService {
     if (input.assigneeId !== undefined && input.assigneeId !== task.assigneeId) {
       activity.push({ actorId: actor.id, description: input.assigneeId ? "Assigned task" : "Unassigned task" });
     }
-    return toTaskDTO(await this.tasks.update(id, data, activity), actor);
+    if (["title", "description", "priority", "dueDate"].some(key => Object.hasOwn(input, key) && input[key as keyof UpdateTaskData] !== undefined)) {
+      activity.push({ actorId: actor.id, description: "Updated task details" });
+    }
+    return toTaskDTO(await this.tasks.update(id, data, activity, expectedUpdatedAt ?? task.updatedAt), actor);
   }
 
   async delete(actor: Actor, id: string): Promise<void> {

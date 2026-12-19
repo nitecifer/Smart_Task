@@ -41,7 +41,7 @@ export interface ITaskRepository {
   findById(id: string): Promise<TaskRecord | null>;
   list(scope: VisibilityScope, filters: TaskQuery): Promise<{ tasks: TaskRecord[]; total: number }>;
   create(data: CreateTaskData, activity?: { actorId: string; description: string }[]): Promise<TaskRecord>;
-  update(id: string, data: UpdateTaskData, activity?: { actorId: string; description: string }[]): Promise<TaskRecord>;
+  update(id: string, data: UpdateTaskData, activity?: { actorId: string; description: string }[], expectedUpdatedAt?: Date): Promise<TaskRecord>;
   delete(id: string, actor: import("../types/user.types.js").Actor): Promise<void>;
   /** Clears the assignee on every task in a project assigned to this user. */
   unassignInProject(projectId: string, userId: string): Promise<void>;

@@ -15,6 +15,7 @@ function toCommentDTO(c: CommentRecord, actor: Actor, task: TaskAccessContext) {
   return {
     id: c.id,
     body: c.body,
+    parentId: c.parentId,
     taskId: c.taskId,
     createdAt: c.createdAt,
     updatedAt: c.updatedAt,
@@ -39,22 +40,23 @@ export class CommentService {
     return comments.map((c) => toCommentDTO(c, actor, ctx));
   }
 
-  async create(actor: Actor, taskId: string, body: string) {
+  async create(actor: Actor, taskId: string, body: string, parentId?: string) {
     const task = await this.tasks.loadVisible(actor, taskId);
     const ctx = taskContext(task);
     if (!canComment(actor, ctx)) {
       throw new ForbiddenError("You don't have permission to add comments to this task");
     }
-    const comment = await this.comments.create({ taskId, userId: actor.id, body });
+    if (parentId && (await this.comments.findById(parentId))?.taskId !== taskId) throw new NotFoundError("Parent comment not found");
+    const comment = await this.comments.create({ taskId, userId: actor.id, body, parentId });
     return toCommentDTO(comment, actor, ctx);
   }
 
-  async update(actor: Actor, id: string, body: string) {
+  async update(actor: Actor, id: string, body: string, expectedUpdatedAt?: Date) {
     const { comment, ctx } = await this.loadVisible(actor, id);
     if (!canEditComment(actor, comment)) {
       throw new ForbiddenError("You can only edit your own comments");
     }
-    return toCommentDTO(await this.comments.update(id, body), actor, ctx);
+    return toCommentDTO(await this.comments.update(id, body, expectedUpdatedAt ?? comment.updatedAt), actor, ctx);
   }
 
   async delete(actor: Actor, id: string): Promise<void> {

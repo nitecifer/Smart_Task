@@ -72,6 +72,7 @@ export const createTaskSchema = z.object({
 // Moving a task to another project isn't supported, so projectId is left out.
 export const updateTaskSchema = z
   .object({
+    expectedUpdatedAt: z.iso.datetime().optional(),
     title: z.string().trim().min(1, "Title is required").max(200).optional(),
     description: optionalText(5000),
     status: z.enum(TASK_STATUSES).optional(),
@@ -133,6 +134,8 @@ export const dashboardQuery = z.object({
 // ---------- Comments ----------
 
 export const commentSchema = z.object({
+  parentId: z.string().min(1).max(100).optional(),
+  expectedUpdatedAt: z.iso.datetime().optional(),
   body: z.string().trim().min(1, "Comment can't be empty").max(2000),
 });
 

@@ -11,6 +11,19 @@ import type {
 import { taskVisibilityWhere, userSummarySelect } from "./selects.js";
 import type { Actor } from "../types/user.types.js";
 import { auditData } from "./audit.repository.js";
+import { lockOrg } from "./org-write-lock.js";
+import { validateTransition } from "../policies/workflow.policy.js";
+import { ConflictError } from "../utils/AppError.js";
+import { notify } from "./notification.repository.js";
+
+async function captureEvent(tx: Prisma.TransactionClient, task: TaskRow, trigger: string) {
+  if (!task.projectId) return;
+  if (!await tx.automationRule.findFirst({ where: { orgId: task.orgId, projectId: task.projectId, enabled: true, deletedAt: null, config: { path: ["trigger"], equals: trigger } }, select: { id: true } })) return;
+  await tx.automationEvent.create({ data: {
+    orgId: task.orgId, projectId: task.projectId, taskId: task.id, trigger,
+    snapshot: { status: task.status, priority: task.priority },
+  } });
+}
 
 const taskInclude = {
   creator: { select: userSummarySelect },
@@ -79,11 +92,27 @@ export class PrismaTaskRepository implements ITaskRepository {
   }
 
   async create(data: CreateTaskData, activity: { actorId: string; description: string }[] = []): Promise<TaskRecord> {
-    return toRecord(await this.db.task.create({ data: { ...data, activities: { create: activity } }, include: taskInclude }));
+    return this.db.$transaction(async tx => {
+      const task = await tx.task.create({ data: { ...data, activities: { create: [{ actorId: data.userId, description: "Created task" }, ...activity] } }, include: taskInclude });
+      await captureEvent(tx, task, "TASK_CREATED");
+      if (task.assigneeId && task.assigneeId !== data.userId) await notify(tx, { orgId: task.orgId, userId: task.assigneeId, taskId: task.id, category: "TASK", message: "A task was assigned to you", dedupeKey: `assignment:${task.id}:${task.updatedAt.getTime()}` });
+      return toRecord(task);
+    });
   }
 
-  async update(id: string, data: UpdateTaskData, activity: { actorId: string; description: string }[] = []): Promise<TaskRecord> {
-    return toRecord(await this.db.task.update({ where: { id }, data: { ...data, activities: { create: activity } }, include: taskInclude }));
+  async update(id: string, data: UpdateTaskData, activity: { actorId: string; description: string }[] = [], expectedUpdatedAt?: Date): Promise<TaskRecord> {
+    return this.db.$transaction(async tx => {
+      const scope = await tx.task.findUniqueOrThrow({ where: { id }, select: { orgId: true } });
+      await lockOrg(tx, scope.orgId);
+      const current = await tx.task.findUniqueOrThrow({ where: { id }, select: { status: true, projectId: true, updatedAt: true, assigneeId: true, project: { select: { archived: true } } } });
+      if (expectedUpdatedAt && current.updatedAt.getTime() !== expectedUpdatedAt.getTime()) throw new ConflictError("This task changed. Refresh before saving again.");
+      if (current.project?.archived) throw new ConflictError("This project has been archived");
+      await validateTransition(tx, id, current.projectId, current.status, data.status);
+      const task = await tx.task.update({ where: { id }, data: { ...data, activities: { create: activity } }, include: taskInclude });
+      await captureEvent(tx, task, "TASK_UPDATED");
+      if (task.assigneeId && task.assigneeId !== current.assigneeId && task.assigneeId !== activity[0]?.actorId) await notify(tx, { orgId: task.orgId, userId: task.assigneeId, taskId: task.id, category: "TASK", message: "A task was assigned to you", dedupeKey: `assignment:${task.id}:${task.updatedAt.getTime()}` });
+      return toRecord(task);
+    });
   }
 
   async delete(id: string, actor: Actor): Promise<void> {
