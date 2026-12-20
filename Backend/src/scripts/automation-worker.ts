@@ -4,6 +4,7 @@ import { emailService } from "../container.js";
 import { prisma } from "../lib/prisma.js";
 import { canReceive } from "../repositories/notification.repository.js";
 import { processAutomation } from "../services/automation.service.js";
+import { processIntegrations } from "../integrations/sync.js";
 
 async function sendNotifications() {
   if (!env.SMTP) return;
@@ -38,6 +39,8 @@ async function main() {
     } catch (error) {
       console.error("Automation worker tick failed", error instanceof Error ? error.name : "UnknownError");
     }
+    try { await processIntegrations(); }
+    catch (error) { console.error("Integration worker tick failed", error instanceof Error ? error.name : "UnknownError"); }
     if (running) await setTimeout(interval);
   }
   await prisma.$disconnect();

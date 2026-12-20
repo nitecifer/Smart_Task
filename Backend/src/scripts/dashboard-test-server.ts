@@ -5,7 +5,7 @@ import bcrypt from "bcryptjs";
 
 async function main() {
   const url = new URL(process.env.DATABASE_URL ?? "");
-  if (url.hostname !== "127.0.0.1" || url.port !== "5433" || url.searchParams.get("schema") !== "dashboard_e2e_20261218") {
+  if (url.hostname !== "127.0.0.1" || url.port !== (process.env.DASHBOARD_TEST_DB_PORT ?? "5433") || url.pathname !== "/taskmanager" || url.searchParams.get("schema") !== "dashboard_e2e_20261218") {
     throw new Error("Dashboard tests require the isolated local dashboard schema");
   }
   const db = new PrismaClient();
@@ -40,13 +40,16 @@ async function main() {
     await db.task.upsert({ where: { id }, update: data, create: { id, ...data } });
   }
   await db.$disconnect();
+  const { installIntegrationTestFixture } = await import("./integration-test-fixture.js");
+  installIntegrationTestFixture();
   const { app } = await import("../app.js");
   const { processAutomation } = await import("../services/automation.service.js");
+  const { processIntegrations } = await import("../integrations/sync.js");
   let working = false;
   setInterval(async () => {
     if (working) return;
     working = true;
-    try { await processAutomation(); }
+    try { await processAutomation(); await processIntegrations(); }
     catch (error) { console.error("Test automation tick failed", error); }
     finally { working = false; }
   }, 750).unref();

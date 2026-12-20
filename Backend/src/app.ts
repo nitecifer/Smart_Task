@@ -10,6 +10,7 @@ import { createTaskExtrasRouter } from "./routes/task-extras.routes.js";
 import { createAutomationRouter } from "./routes/automation.routes.js";
 import { createCollaborationRouter } from "./routes/collaboration.routes.js";
 import { createAssistantRouter } from "./routes/assistant.routes.js";
+import { createIntegrationRouter, createIntegrationWebhookRouter } from "./routes/integration.routes.js";
 import {
   createCommentRouter,
   createDashboardRouter,
@@ -38,6 +39,7 @@ app.use(cors({ origin: env.CLIENT_URL, credentials: true }));
 app.use(createRequestLogger({ colors: !env.isProduction }));
 
 // 2. Parse JSON bodies into req.body (limit size to avoid huge payloads)
+app.use("/integrations/webhooks", createIntegrationWebhookRouter());
 app.use("/tasks/:taskId/attachments", express.json({ limit: "1mb" }));
 app.use(express.json({ limit: "100kb" }));
 
@@ -58,6 +60,7 @@ app.use("/invites", createInvitesRouter(orgController, signedIn));
 
 // Inside the organization named by the X-Org-Id header
 const inOrg = [requireAuth, requireOrg];
+app.use("/integrations", createIntegrationRouter(inOrg));
 app.use("/assistant", createAssistantRouter(inOrg));
 app.use("/collaboration", createCollaborationRouter(taskService, inOrg));
 app.use("/automation", createAutomationRouter(inOrg));

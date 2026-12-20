@@ -1,5 +1,6 @@
 import type { AutomationRule, Prisma } from "@prisma/client";
 import { prisma } from "../lib/prisma.js";
+import { enqueueTask } from "../integrations/sync.js";
 import { canAssignTasks, canCreateTaskIn, canEditProject, canEditTask, canViewProject, canViewTask } from "../policies/access.policy.js";
 import { hasPermission } from "../policies/permissions.js";
 import { executionInput, nextOccurrence, ruleConfig, type ExecutionInput, type RuleConfig } from "../policies/automation.policy.js";
@@ -40,6 +41,7 @@ async function applyRule(tx: Prisma.TransactionClient, rule: AutomationRule, con
   if (config.trigger === "RECURRING") {
     if (!input.scheduledAt) return false;
     const task = await tx.task.create({ data: { orgId: rule.orgId, projectId: project.id, userId: actor.id, dueDate: new Date(input.scheduledAt), ...config.action, activities: { create: { actorId: actor.id, description: "Created by recurring automation" } } } });
+    await enqueueTask(tx, task, "TASK_CREATED");
     if (task.assigneeId && task.assigneeId !== actor.id) await notify(tx, { orgId: rule.orgId, userId: task.assigneeId, taskId: task.id, category: "TASK", message: "A recurring task was assigned to you", dedupeKey: `automation:${rule.id}:${key}` });
     return true;
   }
@@ -64,6 +66,7 @@ async function applyRule(tx: Prisma.TransactionClient, rule: AutomationRule, con
     completedAt: status && status !== task.status ? status === "COMPLETED" ? new Date() : null : undefined,
     activities: { create: { actorId: actor.id, description: "Updated by automation: " + rule.name } },
   } });
+  await enqueueTask(tx, task, "TASK_UPDATED");
   if (assigneeId && assigneeId !== task.assigneeId && assigneeId !== actor.id) await notify(tx, { orgId: rule.orgId, userId: assigneeId, taskId: task.id, category: "TASK", message: "An automation assigned a task to you", dedupeKey: `automation:${rule.id}:${key}` });
   return true;
 }

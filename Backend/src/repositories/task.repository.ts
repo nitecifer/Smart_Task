@@ -15,9 +15,11 @@ import { lockOrg } from "./org-write-lock.js";
 import { validateTransition } from "../policies/workflow.policy.js";
 import { ConflictError } from "../utils/AppError.js";
 import { notify } from "./notification.repository.js";
+import { enqueueTask } from "../integrations/sync.js";
 
 async function captureEvent(tx: Prisma.TransactionClient, task: TaskRow, trigger: string) {
   if (!task.projectId) return;
+  await enqueueTask(tx, task, trigger);
   if (!await tx.automationRule.findFirst({ where: { orgId: task.orgId, projectId: task.projectId, enabled: true, deletedAt: null, config: { path: ["trigger"], equals: trigger } }, select: { id: true } })) return;
   await tx.automationEvent.create({ data: {
     orgId: task.orgId, projectId: task.projectId, taskId: task.id, trigger,
@@ -120,10 +122,11 @@ export class PrismaTaskRepository implements ITaskRepository {
   }
 
   async delete(id: string, actor: Actor): Promise<void> {
-    await this.db.$transaction([
-      this.db.task.delete({ where: { id } }),
-      this.db.auditLog.create({ data: auditData(actor, "TASK_DELETED", id) }),
-    ]);
+    await this.db.$transaction(async tx => {
+      const task = await tx.task.delete({ where: { id } });
+      await enqueueTask(tx, task, "TASK_DELETED");
+      await tx.auditLog.create({ data: auditData(actor, "TASK_DELETED", id) });
+    });
   }
 
   async unassignInProject(projectId: string, userId: string): Promise<void> {

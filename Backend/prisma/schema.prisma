@@ -189,6 +189,7 @@ model OrgInvite {
 }
 
 model Project {
+  integrations IntegrationConnection[]
   id          String   @id @default(uuid())
   orgId       String
   name        String
@@ -400,4 +401,58 @@ model AutomationExecution {
   rule AutomationRule @relation(fields: [ruleId], references: [id], onDelete: Restrict)
   @@unique([ruleId, key])
   @@index([ruleId, createdAt])
+}
+
+model IntegrationConnection {
+  id String @id @default(uuid())
+  orgId String
+  projectId String
+  provider String
+  ownerId String
+  credentials String
+  destination String
+  includeTitle Boolean @default(false)
+  enabled Boolean @default(true)
+  webhookSecret String?
+  createdAt DateTime @default(now())
+  jobs IntegrationJob[]
+  deliveries IntegrationDelivery[]
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  @@unique([orgId, projectId, provider])
+}
+
+model IntegrationOAuthState {
+  id String @id
+  orgId String
+  userId String
+  projectId String
+  provider String
+  verifier String
+  expiresAt DateTime
+  @@index([expiresAt])
+}
+
+model IntegrationJob {
+  connectionId String
+  taskId String
+  revision Int @default(1)
+  event String
+  externalId String?
+  status String @default("PENDING")
+  attempts Int @default(0)
+  readyAt DateTime @default(now())
+  error String?
+  updatedAt DateTime @updatedAt
+  connection IntegrationConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  @@id([connectionId, taskId])
+  @@index([status, readyAt])
+  @@index([connectionId, externalId])
+}
+
+model IntegrationDelivery {
+  connectionId String
+  deliveryId String
+  createdAt DateTime @default(now())
+  connection IntegrationConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  @@id([connectionId, deliveryId])
 }
