@@ -34,8 +34,8 @@ function toRecord(row: ProjectRow): ProjectRecord {
 export class PrismaProjectRepository implements IProjectRepository {
   constructor(private readonly db: PrismaClient) {}
 
-  async findById(id: string): Promise<ProjectRecord | null> {
-    const row = await this.db.project.findUnique({ where: { id }, include: projectInclude });
+  async findById(orgId: string, id: string): Promise<ProjectRecord | null> {
+    const row = await this.db.project.findUnique({ where: { id, orgId }, include: projectInclude });
     return row ? toRecord(row) : null;
   }
 
@@ -58,20 +58,20 @@ export class PrismaProjectRepository implements IProjectRepository {
     );
   }
 
-  async update(id: string, data: UpdateProjectData): Promise<ProjectRecord> {
-    return toRecord(await this.db.project.update({ where: { id }, data, include: projectInclude }));
+  async update(orgId: string, id: string, data: UpdateProjectData): Promise<ProjectRecord> {
+    return toRecord(await this.db.project.update({ where: { id, orgId }, data, include: projectInclude }));
   }
 
   async delete(id: string, actor: Actor): Promise<void> {
     await this.db.$transaction([
-      this.db.project.delete({ where: { id } }),
+      this.db.project.delete({ where: { id, orgId: actor.orgId } }),
       this.db.auditLog.create({ data: auditData(actor, "PROJECT_DELETED", id) }),
     ]);
   }
 
-  async addMember(projectId: string, userId: string): Promise<void> {
+  async addMember(orgId: string, projectId: string, userId: string): Promise<void> {
     try {
-      await this.db.projectMember.create({ data: { projectId, userId } });
+      await this.db.project.update({ where: { id: projectId, orgId }, data: { members: { create: { userId } } } });
     } catch (err) {
       if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
         throw new ConflictError("This person is already a member of the project");
@@ -80,8 +80,8 @@ export class PrismaProjectRepository implements IProjectRepository {
     }
   }
 
-  async removeMember(projectId: string, userId: string): Promise<boolean> {
-    const { count } = await this.db.projectMember.deleteMany({ where: { projectId, userId } });
+  async removeMember(orgId: string, projectId: string, userId: string): Promise<boolean> {
+    const { count } = await this.db.projectMember.deleteMany({ where: { projectId, userId, project: { orgId } } });
     return count > 0;
   }
 }

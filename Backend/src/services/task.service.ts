@@ -141,7 +141,7 @@ export class TaskService {
   async create(actor: Actor, input: CreateTaskInput) {
     let project: ProjectRecord | null = null;
     if (input.projectId) {
-      project = await this.projects.findById(input.projectId);
+      project = await this.projects.findById(actor.orgId, input.projectId);
       if (!project || project.orgId !== actor.orgId || !canViewProject(actor, projectContext(project))) {
         throw new NotFoundError("Project not found");
       }
@@ -188,7 +188,7 @@ export class TaskService {
         throw new ForbiddenError("Only the project's Team Lead or an Admin can assign tasks");
       }
       if (input.assigneeId !== null) {
-        const project = await this.projects.findById(task.projectId!);
+        const project = await this.projects.findById(actor.orgId, task.projectId!);
         assertAssignable(project!, input.assigneeId);
       }
     }
@@ -206,7 +206,7 @@ export class TaskService {
     if (["title", "description", "priority", "dueDate"].some(key => Object.hasOwn(input, key) && input[key as keyof UpdateTaskData] !== undefined)) {
       activity.push({ actorId: actor.id, description: "Updated task details" });
     }
-    return toTaskDTO(await this.tasks.update(id, data, activity, expectedUpdatedAt ?? task.updatedAt), actor);
+    return toTaskDTO(await this.tasks.update(actor.orgId, id, data, activity, expectedUpdatedAt ?? task.updatedAt), actor);
   }
 
   async delete(actor: Actor, id: string): Promise<void> {
@@ -267,7 +267,7 @@ export class TaskService {
 
   // 404 both for "doesn't exist" and "not yours to see".
   async loadVisible(actor: Actor, id: string): Promise<TaskRecord> {
-    const task = await this.tasks.findById(id);
+    const task = await this.tasks.findById(actor.orgId, id);
     if (!task || task.orgId !== actor.orgId || !canViewTask(actor, taskContext(task))) {
       throw new NotFoundError("Task not found");
     }

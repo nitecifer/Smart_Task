@@ -13,7 +13,7 @@ import type { Actor } from "../types/user.types.js";
 import { auditData } from "./audit.repository.js";
 import { lockOrg } from "./org-write-lock.js";
 import { validateTransition } from "../policies/workflow.policy.js";
-import { ConflictError } from "../utils/AppError.js";
+import { ConflictError, NotFoundError } from "../utils/AppError.js";
 import { notify } from "./notification.repository.js";
 import { enqueueTask } from "../integrations/sync.js";
 
@@ -73,8 +73,8 @@ function filterWhere(f: TaskQuery): Prisma.TaskWhereInput {
 export class PrismaTaskRepository implements ITaskRepository {
   constructor(private readonly db: PrismaClient) {}
 
-  async findById(id: string): Promise<TaskRecord | null> {
-    const row = await this.db.task.findUnique({ where: { id }, include: taskInclude });
+  async findById(orgId: string, id: string): Promise<TaskRecord | null> {
+    const row = await this.db.task.findUnique({ where: { id, orgId }, include: taskInclude });
     return row ? toRecord(row) : null;
   }
 
@@ -106,15 +106,16 @@ export class PrismaTaskRepository implements ITaskRepository {
     });
   }
 
-  async update(id: string, data: UpdateTaskData, activity: { actorId: string; description: string }[] = [], expectedUpdatedAt?: Date): Promise<TaskRecord> {
+  async update(orgId: string, id: string, data: UpdateTaskData, activity: { actorId: string; description: string }[] = [], expectedUpdatedAt?: Date): Promise<TaskRecord> {
     return this.db.$transaction(async tx => {
-      const scope = await tx.task.findUniqueOrThrow({ where: { id }, select: { orgId: true } });
-      await lockOrg(tx, scope.orgId);
-      const current = await tx.task.findUniqueOrThrow({ where: { id }, select: { status: true, projectId: true, updatedAt: true, assigneeId: true, project: { select: { archived: true } } } });
+      await lockOrg(tx, orgId);
+      const where = { id, orgId };
+      const current = await tx.task.findUnique({ where, select: { status: true, projectId: true, updatedAt: true, assigneeId: true, project: { select: { archived: true } } } });
+      if (!current) throw new NotFoundError("Task not found");
       if (expectedUpdatedAt && current.updatedAt.getTime() !== expectedUpdatedAt.getTime()) throw new ConflictError("This task changed. Refresh before saving again.");
       if (current.project?.archived) throw new ConflictError("This project has been archived");
       await validateTransition(tx, id, current.projectId, current.status, data.status);
-      const task = await tx.task.update({ where: { id }, data: { ...data, activities: { create: activity } }, include: taskInclude });
+      const task = await tx.task.update({ where, data: { ...data, activities: { create: activity } }, include: taskInclude });
       await captureEvent(tx, task, "TASK_UPDATED");
       if (task.assigneeId && task.assigneeId !== current.assigneeId && task.assigneeId !== activity[0]?.actorId) await notify(tx, { orgId: task.orgId, userId: task.assigneeId, taskId: task.id, category: "TASK", message: "A task was assigned to you", dedupeKey: `assignment:${task.id}:${task.updatedAt.getTime()}` });
       return toRecord(task);
@@ -123,14 +124,14 @@ export class PrismaTaskRepository implements ITaskRepository {
 
   async delete(id: string, actor: Actor): Promise<void> {
     await this.db.$transaction(async tx => {
-      const task = await tx.task.delete({ where: { id } });
+      const task = await tx.task.delete({ where: { id, orgId: actor.orgId } });
       await enqueueTask(tx, task, "TASK_DELETED");
       await tx.auditLog.create({ data: auditData(actor, "TASK_DELETED", id) });
     });
   }
 
-  async unassignInProject(projectId: string, userId: string): Promise<void> {
-    await this.db.task.updateMany({ where: { projectId, assigneeId: userId }, data: { assigneeId: null } });
+  async unassignInProject(orgId: string, projectId: string, userId: string): Promise<void> {
+    await this.db.task.updateMany({ where: { orgId, projectId, assigneeId: userId }, data: { assigneeId: null } });
   }
 
   // overdueBefore: start of today; tasks due before it and not completed are overdue.

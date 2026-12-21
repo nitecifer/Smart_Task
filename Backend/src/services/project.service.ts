@@ -170,7 +170,7 @@ export class ProjectService {
     if (start && deadline && start > deadline) {
       throw new BadRequestError("Deadline must be on or after the start date");
     }
-    return toProjectDTO(await this.projects.update(id, input), actor);
+    return toProjectDTO(await this.projects.update(actor.orgId, id, input), actor);
   }
 
   async delete(actor: Actor, id: string): Promise<void> {
@@ -197,7 +197,7 @@ export class ProjectService {
       throw new BadRequestError("The owner is already part of this project");
     }
 
-    await this.projects.addMember(id, user.id);
+    await this.projects.addMember(actor.orgId, id, user.id);
     const updated = await this.loadVisible(actor, id);
     const emails = await this.notifyAssigned(actor, updated, [user.id]);
     return { project: toProjectDTO(updated, actor), emails };
@@ -209,20 +209,20 @@ export class ProjectService {
       throw new ForbiddenError("Only the project's Team Lead or an Admin can remove members");
     }
 
-    const removed = await this.projects.removeMember(id, userId);
+    const removed = await this.projects.removeMember(actor.orgId, id, userId);
     if (!removed) {
       throw new NotFoundError("That person isn't a member of this project");
     }
     // Someone who left the project shouldn't keep seeing its tasks through an assignment.
-    await this.tasks.unassignInProject(id, userId);
+    await this.tasks.unassignInProject(actor.orgId, id, userId);
     return this.get(actor, id);
   }
 
   // Loads a project, answering 404 both when it doesn't exist and when the
   // actor isn't allowed to see it, so nobody can probe for other people's projects.
   private async loadVisible(actor: Actor, id: string): Promise<ProjectRecord> {
-    const project = await this.projects.findById(id);
-    if (!project || project.orgId !== actor.orgId || !canViewProject(actor, projectContext(project))) {
+    const project = await this.projects.findById(actor.orgId, id);
+    if (!project || !canViewProject(actor, projectContext(project))) {
       throw new NotFoundError("Project not found");
     }
     return project;

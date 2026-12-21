@@ -1,4 +1,5 @@
 // REPOSITORY LAYER — organizations, memberships and invites.
+import { randomUUID } from "node:crypto";
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { ROLES } from "../types/user.types.js";
 import type { InviteRecord, IOrgRepository, MemberStatus, OrgMemberRecord, OrgSummary } from "../interfaces/IOrgRepository.js";
@@ -19,7 +20,7 @@ export class PrismaOrgRepository implements IOrgRepository {
     const rows = await this.db.orgMembership.findMany({
       where: { userId },
       include: { org: { include: { _count: { select: { memberships: true } } } }, customRole: true },
-      orderBy: { createdAt: "asc" },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     });
     return rows.map((m) => ({
       id: m.org.id,
@@ -34,10 +35,15 @@ export class PrismaOrgRepository implements IOrgRepository {
   }
 
   async create(name: string, creatorId: string): Promise<OrgSummary> {
+    const id = randomUUID();
     const org = await this.db.organization.create({
-      data: { name, memberships: { create: { userId: creatorId, role: "ADMIN" } } },
+      data: {
+        id, name,
+        memberships: { create: { userId: creatorId, role: "ADMIN" } },
+        auditLogs: { create: { actorId: creatorId, event: "ORG_CREATED", target: id } },
+      },
     });
-    return { id: org.id, name: org.name, role: "ADMIN", active: true, memberCount: 1, createdAt: org.createdAt };
+    return { id: org.id, name: org.name, role: "ADMIN", active: true, memberCount: 1, createdAt: org.createdAt, permissions: effectivePermissions("ADMIN") };
   }
 
   findById(orgId: string) {
