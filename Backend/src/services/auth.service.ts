@@ -7,8 +7,7 @@
 // (SOLID: Dependency Inversion)
 import type { IUserRepository } from "../interfaces/IUserRepository.js";
 import type { IPasswordHasher } from "../interfaces/IPasswordHasher.js";
-import type { ITokenService } from "../interfaces/ITokenService.js";
-import { toPublicUser, type PublicUser } from "../types/user.types.js";
+import { toPublicUser, type PublicUser, type User } from "../types/user.types.js";
 import { BadRequestError, ConflictError, ForbiddenError, UnauthorizedError } from "../utils/AppError.js";
 import type { TwoFactorService } from "./two-factor.service.js";
 
@@ -27,21 +26,14 @@ export interface LoginInput {
   password: string;
 }
 
-// What signup/login give back: the safe user + a token for the cookie.
-export interface AuthResult {
-  user: PublicUser;
-  token: string;
-}
-
 export class AuthService {
   constructor(
     private readonly users: IUserRepository,
     private readonly hasher: IPasswordHasher,
-    private readonly tokens: ITokenService,
     private readonly twoFactor: TwoFactorService,
   ) {}
 
-  async signup({ name, email, password }: SignupInput): Promise<AuthResult> {
+  async signup({ name, email, password }: SignupInput): Promise<User> {
     const existing = await this.users.findByEmail(email);
     if (existing) {
       throw new ConflictError("We couldn't create an account with those details");
@@ -50,13 +42,10 @@ export class AuthService {
     const passwordHash = await this.hasher.hash(password);
     // No role is passed in: the database gives every new account MEMBER.
     // Signup must never let someone choose their own role.
-    const user = await this.users.create({ name, email, passwordHash });
-
-    // Log the user in straight away after signing up
-    return { user: toPublicUser(user), token: this.tokens.sign({ userId: user.id, securityVersion: user.securityVersion }) };
+    return this.users.create({ name, email, passwordHash });
   }
 
-  async login({ email, password }: LoginInput): Promise<AuthResult | { challenge: string }> {
+  async login({ email, password }: LoginInput): Promise<User | { challenge: string }> {
     const user = await this.users.findByEmail(email);
     const passwordOk = await this.hasher.compare(password, user?.passwordHash ?? DUMMY_PASSWORD_HASH);
 
@@ -72,7 +61,7 @@ export class AuthService {
     }
 
     if (user.twoFactorEnabled) return { challenge: await this.twoFactor.challenge(user) };
-    return { user: toPublicUser(user), token: this.tokens.sign({ userId: user.id, securityVersion: user.securityVersion }) };
+    return user;
   }
 
   // PRD 4.7: people can change their display name, but not their email.
@@ -84,7 +73,7 @@ export class AuthService {
   // PRD 4.7: change the password only after checking the current one.
   // Saving it sets passwordChangedAt, which signs out every other session;
   // we return a fresh token so the person stays signed in on this device.
-  async changePassword(userId: string, version: number, currentPassword: string, newPassword: string): Promise<AuthResult> {
+  async changePassword(userId: string, version: number, currentPassword: string, newPassword: string): Promise<User> {
     const user = await this.users.findById(userId);
     if (!user || !user.isActive || user.securityVersion !== version) throw new UnauthorizedError();
 
@@ -96,8 +85,7 @@ export class AuthService {
       throw new BadRequestError("Choose a password you aren't already using", { newPassword: "Choose a password you aren't already using" });
     }
 
-    const updated = await this.users.updatePassword(userId, await this.hasher.hash(newPassword), version);
-    return { user: toPublicUser(updated), token: this.tokens.sign({ userId, securityVersion: updated.securityVersion }) };
+    return this.users.updatePassword(userId, await this.hasher.hash(newPassword), version);
   }
 
   async activity(userId: string) {

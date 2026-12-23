@@ -16,6 +16,8 @@ import { BcryptPasswordHasher } from "./services/password-hasher.service.js";
 import { JwtTokenService } from "./services/token.service.js";
 import { AuthService } from "./services/auth.service.js";
 import { TwoFactorService } from "./services/two-factor.service.js";
+import { SessionService } from "./services/session.service.js";
+import { SessionRepository } from "./repositories/session.repository.js";
 import { ProjectService } from "./services/project.service.js";
 import { TaskService } from "./services/task.service.js";
 import { CommentService } from "./services/comment.service.js";
@@ -42,6 +44,8 @@ const orgRepository = new PrismaOrgRepository(prisma);
 // Helper services
 const passwordHasher = new BcryptPasswordHasher(12);
 const tokenService = new JwtTokenService(env.JWT_SECRET, env.JWT_EXPIRES_IN);
+const sessionStore = new SessionRepository(prisma);
+const sessionService = new SessionService(tokenService, sessionStore);
 // Real email when SMTP is configured in .env, otherwise printed to the terminal.
 export const emailService: IEmailService = env.SMTP
   ? new SmtpEmailService({ ...env.SMTP, from: env.EMAIL_FROM })
@@ -49,7 +53,7 @@ export const emailService: IEmailService = env.SMTP
 
 // Business services
 const twoFactorService = new TwoFactorService(prisma, passwordHasher);
-const authService = new AuthService(userRepository, passwordHasher, tokenService, twoFactorService);
+const authService = new AuthService(userRepository, passwordHasher, twoFactorService);
 const projectService = new ProjectService(projectRepository, userRepository, taskRepository, orgRepository, emailService, env.CLIENT_URL);
 export const taskService = new TaskService(taskRepository, projectRepository);
 const commentService = new CommentService(commentRepository, taskService);
@@ -63,9 +67,9 @@ const passwordResetService = new PasswordResetService(
 );
 
 // HTTP layer
-export const authController = new AuthController(authService, passwordResetService, tokenService, twoFactorService);
+export const authController = new AuthController(authService, passwordResetService, twoFactorService, sessionService, sessionStore);
 export const projectController = new ProjectController(projectService);
 export const taskController = new TaskController(taskService, commentService, new DashboardRepository(prisma));
 export const orgController = new OrgController(orgService);
-export const requireAuth = createRequireAuth(tokenService, userRepository);
+export const requireAuth = createRequireAuth(tokenService, sessionStore);
 export const requireOrg = createRequireOrg(orgRepository);

@@ -25,6 +25,9 @@ export function createAuthRouter(controller: AuthController, requireAuth: Reques
   router.post("/2fa/confirm", requireAuth, controller.finishTwoFactor);
   router.post("/2fa/manage", requireAuth, securityRateLimit, controller.manageTwoFactor);
   router.post("/2fa/verify", controller.verifyTwoFactor);
+  router.get("/sessions", requireAuth, controller.listSessions);
+  router.delete("/sessions/others", requireAuth, controller.revokeOtherSessions);
+  router.delete("/sessions/:id", requireAuth, controller.revokeSession);
 
   return router;
 }

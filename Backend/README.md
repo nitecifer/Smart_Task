@@ -32,6 +32,14 @@ Users enroll under **My account → Security** using a compatible authenticator 
 
 The API stores encrypted authenticator seeds and hashes of recovery codes. A sign-in challenge expires after five minutes. Failed factor attempts are limited per account in the database. Enrollment, recovery-code replacement, and disablement invalidate other sessions.
 
+### Active sessions
+
+Apply the managed sessions migration before deploying the API. Existing sign-ins issued before this release need to sign in again once to receive a managed session. Each subsequent request checks the session against its server-side record, including expiry and revocation. Sensitive account changes still invalidate earlier sessions.
+
+**My account** shows browser and operating system labels, last activity, and up to 20 completed sign-ins from the past 30 days. Device labels come from the browser and are approximate. Last activity is updated at most every five minutes. The API stores the derived device label and timestamps. It does not store the browser's raw user-agent, IP address, or authentication token in the session record.
+
+`GET /auth/sessions` lists your devices and activity. `DELETE /auth/sessions/:id` signs out a specific session owned by your account. `DELETE /auth/sessions/others` signs out all your other sessions. Use ordinary sign-out for the current session.
+
 ## Architecture (layered, SOLID)
 
 ```

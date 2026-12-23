@@ -11,11 +11,10 @@
 // So it depends on interfaces, not on JWT or Prisma directly.
 import type { Request, Response, NextFunction, RequestHandler } from "express";
 import type { ITokenService } from "../interfaces/ITokenService.js";
-import type { IUserRepository } from "../interfaces/IUserRepository.js";
 import { AUTH_COOKIE_NAME } from "../config/cookie.js";
 import type { Actor } from "../types/user.types.js";
 import { UnauthorizedError } from "../utils/AppError.js";
-import { isRevoked } from "../repositories/session.repository.js";
+import type { SessionRepository } from "../repositories/session.repository.js";
 
 // Tell TypeScript that Request objects can carry the signed-in user.
 declare global {
@@ -23,44 +22,32 @@ declare global {
     interface Request {
       userId?: string;
       securityVersion?: number;
+      sessionId?: string;
       actor?: Actor;
     }
   }
 }
 
-export function createRequireAuth(tokens: ITokenService, users: IUserRepository): RequestHandler {
+export function createRequireAuth(tokens: ITokenService, sessions: SessionRepository): RequestHandler {
   return async (req: Request, _res: Response, next: NextFunction) => {
     const token = req.cookies?.[AUTH_COOKIE_NAME];
     if (!token) {
       return next(new UnauthorizedError());
     }
 
-    let userId: string;
-    let issuedAtMs: number;
-    let securityVersion: number;
+    let claims;
     try {
-      ({ userId, issuedAtMs, securityVersion } = tokens.verify(token));
+      claims = tokens.verify(token);
     } catch {
       return next(new UnauthorizedError("Session expired or invalid, please log in again"));
     }
-    if (await isRevoked(token)) return next(new UnauthorizedError("Session has been signed out"));
-
-    const user = await users.findById(userId);
-    if (!user || !user.isActive) {
-      return next(new UnauthorizedError("Your session is no longer valid, please log in again"));
-    }
-
-    // A password reset ends every session that started before it.
-    // (JWT times are whole seconds, so compare in seconds.)
-    if (user.passwordChangedAt && issuedAtMs < user.passwordChangedAt.getTime()) {
-      return next(new UnauthorizedError("Your password was changed, please log in again"));
-    }
-    if (user.securityVersion !== securityVersion) return next(new UnauthorizedError("Your security settings changed. Sign in again."));
+    if (!await sessions.isActive(claims)) return next(new UnauthorizedError("Your session has ended. Sign in again."));
 
     // Roles are per organization, so requireOrg sets req.actor (with the role)
     // on routes that work inside an org.
-    req.userId = user.id;
-    req.securityVersion = securityVersion;
+    req.userId = claims.userId;
+    req.securityVersion = claims.securityVersion;
+    req.sessionId = claims.sessionId;
     next(); // all good -> continue to the route handler
   };
 }

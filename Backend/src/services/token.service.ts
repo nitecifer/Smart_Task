@@ -20,11 +20,11 @@ export class JwtTokenService implements ITokenService {
 
   verify(token: string): VerifiedToken {
     const decoded = jwt.verify(token, this.secret, { algorithms: ["HS256"] }); // throws if invalid or expired
-    if (typeof decoded === "string" || typeof decoded.userId !== "string" || typeof decoded.iat !== "number" || typeof decoded.exp !== "number") {
+    if (typeof decoded === "string" || typeof decoded.userId !== "string" || typeof decoded.jti !== "string" || typeof decoded.iat !== "number" || typeof decoded.exp !== "number") {
       throw new Error("Malformed token");
     }
     const securityVersion = decoded.securityVersion ?? 0;
     if (!Number.isSafeInteger(securityVersion) || securityVersion < 0) throw new Error("Malformed token");
-    return { userId: decoded.userId, securityVersion, issuedAt: decoded.iat, issuedAtMs: typeof decoded.issuedAtMs === "number" ? decoded.issuedAtMs : decoded.iat * 1000, expiresAt: decoded.exp };
+    return { userId: decoded.userId, sessionId: decoded.jti, securityVersion, issuedAt: decoded.iat, issuedAtMs: typeof decoded.issuedAtMs === "number" ? decoded.issuedAtMs : decoded.iat * 1000, expiresAt: decoded.exp };
   }
 }

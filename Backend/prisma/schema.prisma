@@ -51,6 +51,7 @@ model User {
 
   passwordResets PasswordResetToken[]
   twoFactor UserTwoFactor?
+  sessions AuthSession[]
   orgMemberships OrgMembership[]
   invitesSent    OrgInvite[]     @relation("InviteSender")
   ownedProjects Project[]       @relation("ProjectOwner")
@@ -183,6 +184,22 @@ model AuditLog {
   org Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
   @@index([orgId, createdAt])
   @@index([orgId, event, createdAt])
+}
+
+model AuthSession {
+  id String @id
+  userId String
+  securityVersion Int
+  device String
+  kind String
+  createdAt DateTime
+  lastSeenAt DateTime
+  expiresAt DateTime
+  revokedAt DateTime?
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([userId, securityVersion, revokedAt, expiresAt])
 }
 
 model RevokedSession {

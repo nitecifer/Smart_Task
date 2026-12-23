@@ -12,12 +12,10 @@ export async function recordAudit(actor: Actor, event: string, target: string | 
 
 // Login is account-wide. Only active organizations receive an entry, so
 // an organization administrator cannot inspect another organization's logs.
-export async function recordLogin(userId: string) {
-  await prisma.$transaction(async tx => {
-    await tx.user.update({ where: { id: userId }, data: { lastLoginAt: new Date() } });
-    const memberships = await tx.orgMembership.findMany({ where: { userId, deactivatedAt: null }, select: { orgId: true } });
-    if (memberships.length) await tx.auditLog.createMany({
-      data: memberships.map(m => ({ orgId: m.orgId, actorId: userId, event: "LOGIN", target: userId })),
-    });
+export async function recordLogin(tx: Prisma.TransactionClient, userId: string, timestamp: Date) {
+  await tx.user.update({ where: { id: userId }, data: { lastLoginAt: timestamp } });
+  const memberships = await tx.orgMembership.findMany({ where: { userId, deactivatedAt: null }, select: { orgId: true } });
+  if (memberships.length) await tx.auditLog.createMany({
+    data: memberships.map(m => ({ orgId: m.orgId, actorId: userId, event: "LOGIN", target: userId, createdAt: timestamp })),
   });
 }

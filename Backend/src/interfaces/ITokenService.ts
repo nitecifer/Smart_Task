@@ -7,6 +7,7 @@ export interface TokenPayload {
 // What a verified token tells us. issuedAt (seconds since 1970) lets
 // requireAuth reject tokens created before the password last changed.
 export interface VerifiedToken extends TokenPayload {
+  sessionId: string;
   issuedAt: number;
   issuedAtMs: number;
   expiresAt: number;

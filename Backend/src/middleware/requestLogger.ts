@@ -22,7 +22,8 @@ export function createRequestLogger({ colors }: { colors: boolean }) {
 
     res.on("finish", () => {
       const ms = Number(process.hrtime.bigint() - start) / 1e6;
-      const path = req.originalUrl.split("?")[0]; // drop the query string (search terms, emails)
+    const path = req.originalUrl.split("?")[0] // drop query values and session identifiers
+      .replace(/^\/auth\/sessions\/(?!others(?:\/|$))[^/]+\/?$/i, "/auth/sessions/:id");
       const status = colors ? `${colorFor(res.statusCode)}${res.statusCode}${COLORS.reset}` : String(res.statusCode);
       const who = req.actor ? `  user=${req.actor.id} (${req.actor.role})` : "";
       console.log(`${req.method} ${path} ${status} ${ms.toFixed(0)}ms${who}`);

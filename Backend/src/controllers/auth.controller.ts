@@ -20,9 +20,8 @@ import {
 } from "../validators/auth.validators.js";
 import { AUTH_COOKIE_NAME, authCookieOptions, clearAuthCookieOptions, clearMfaCookieOptions, MFA_COOKIE_NAME, mfaCookieOptions } from "../config/cookie.js";
 import { AppError, UnauthorizedError } from "../utils/AppError.js";
-import { recordLogin } from "../repositories/audit.repository.js";
-import type { ITokenService } from "../interfaces/ITokenService.js";
-import { revokeSession } from "../repositories/session.repository.js";
+import type { SessionKind, SessionRepository } from "../repositories/session.repository.js";
+import type { SessionService } from "../services/session.service.js";
 import { z } from "zod";
 import { toPublicUser, type User } from "../types/user.types.js";
 import type { TwoFactorService } from "../services/two-factor.service.js";
@@ -36,12 +35,19 @@ function authenticated(req: Request) {
   return { id: req.userId, version: req.securityVersion };
 }
 
+function sessionIdentity(req: Request) {
+  if (!req.sessionId) throw new UnauthorizedError();
+  const { id, version } = authenticated(req);
+  return { userId: id, securityVersion: version, sessionId: req.sessionId };
+}
+
 export class AuthController {
   constructor(
     private readonly authService: AuthService,
     private readonly passwordReset: PasswordResetService,
-    private readonly tokens: ITokenService,
     private readonly twoFactor: TwoFactorService,
+    private readonly sessions: SessionService,
+    private readonly sessionStore: SessionRepository,
   ) {}
 
   // POST /auth/forgot-password  { email }
@@ -66,10 +72,9 @@ export class AuthController {
   // POST /auth/signup  { name, email, password }
   signup = async (req: Request, res: Response) => {
     const input = signupSchema.parse(req.body); // throws ZodError -> 400 if invalid
-    const { user, token } = await this.authService.signup(input);
-
-    res.cookie(AUTH_COOKIE_NAME, token, authCookieOptions);
-    res.status(201).json({ success: true, data: { user } });
+    const user = await this.authService.signup(input);
+    await this.issueSession(req, res, user, "SIGN_UP");
+    res.status(201).json({ success: true, data: { user: toPublicUser(user) } });
   };
 
   // POST /auth/login  { email, password }
@@ -82,16 +87,14 @@ export class AuthController {
       res.status(202).json({ success: true, data: { requiresTwoFactor: true } });
       return;
     }
-    const { user, token } = result;
-    await recordLogin(user.id);
-
-    res.cookie(AUTH_COOKIE_NAME, token, authCookieOptions);
+    await this.issueSession(req, res, result, "SIGN_IN");
     res.clearCookie(MFA_COOKIE_NAME, clearMfaCookieOptions);
-    res.json({ success: true, data: { user } });
+    res.json({ success: true, data: { user: toPublicUser(result) } });
   };
 
-  private issueSession(res: Response, user: User) {
-    res.cookie(AUTH_COOKIE_NAME, this.tokens.sign({ userId: user.id, securityVersion: user.securityVersion }), authCookieOptions);
+  private async issueSession(req: Request, res: Response, user: User, kind: SessionKind) {
+    const { token, maxAge } = await this.sessions.issue(user, req.get("user-agent") ?? "", kind);
+    res.cookie(AUTH_COOKIE_NAME, token, { ...authCookieOptions, maxAge });
   }
 
   verifyTwoFactor = async (req: Request, res: Response) => {
@@ -99,8 +102,7 @@ export class AuthController {
     if (!challenge.success) throw new AppError(410, "Verification expired. Sign in again.");
     const { code } = z.object({ code: verificationCode }).parse(req.body);
     const user = await this.twoFactor.complete(challenge.data, code);
-    await recordLogin(user.id);
-    this.issueSession(res, user);
+    await this.issueSession(req, res, user, "TWO_FACTOR");
     res.clearCookie(MFA_COOKIE_NAME, clearMfaCookieOptions);
     res.json({ success: true, data: { user: toPublicUser(user) } });
   };
@@ -119,7 +121,7 @@ export class AuthController {
     const { id, version } = authenticated(req);
     const { setup, code } = z.object({ setup: nonceSchema, code: verificationCode }).parse(req.body);
     const result = await this.twoFactor.finish(id, version, setup, code);
-    this.issueSession(res, result.user);
+    await this.issueSession(req, res, result.user, "SECURITY_CHANGE");
     res.json({ success: true, data: { enabled: result.enabled, codes: result.codes } });
   };
 
@@ -127,18 +129,14 @@ export class AuthController {
     const { id, version } = authenticated(req);
     const input = z.object({ password, code: verificationCode, operation: z.enum(["regenerate", "disable"]) }).parse(req.body);
     const result = await this.twoFactor.manage(id, version, input.password, input.code, input.operation === "disable");
-    this.issueSession(res, result.user);
+    await this.issueSession(req, res, result.user, "SECURITY_CHANGE");
     res.json({ success: true, data: { enabled: result.enabled, codes: result.codes } });
   };
 
   // POST /auth/logout
   logout = async (req: Request, res: Response) => {
     const token = req.cookies?.[AUTH_COOKIE_NAME];
-    if (typeof token === "string") {
-      let expiresAt: number | undefined;
-      try { expiresAt = this.tokens.verify(token).expiresAt; } catch { /* Expired or invalid token. */ }
-      if (expiresAt) await revokeSession(token, expiresAt);
-    }
+    if (typeof token === "string") await this.sessions.signOut(token);
     res.clearCookie(AUTH_COOKIE_NAME, clearAuthCookieOptions);
     res.clearCookie(MFA_COOKIE_NAME, clearMfaCookieOptions);
     res.json({ success: true, message: "Logged out" });
@@ -157,9 +155,22 @@ export class AuthController {
   changePassword = async (req: Request, res: Response) => {
     const { id, version } = authenticated(req);
     const { currentPassword, newPassword } = changePasswordSchema.parse(req.body);
-    const { user, token } = await this.authService.changePassword(id, version, currentPassword, newPassword);
-    res.cookie(AUTH_COOKIE_NAME, token, authCookieOptions);
-    res.json({ success: true, data: { user }, message: "Password changed. Other devices have been signed out." });
+    const user = await this.authService.changePassword(id, version, currentPassword, newPassword);
+    await this.issueSession(req, res, user, "SECURITY_CHANGE");
+    res.json({ success: true, data: { user: toPublicUser(user) }, message: "Password changed. Other devices have been signed out." });
+  };
+
+  listSessions = async (req: Request, res: Response) => {
+    res.json({ success: true, data: await this.sessionStore.list(sessionIdentity(req)) });
+  };
+
+  revokeSession = async (req: Request, res: Response) => {
+    const id = z.uuid().parse(req.params.id);
+    res.json({ success: true, data: { revoked: await this.sessionStore.revoke(sessionIdentity(req), id) } });
+  };
+
+  revokeOtherSessions = async (req: Request, res: Response) => {
+    res.json({ success: true, data: { revoked: await this.sessionStore.revoke(sessionIdentity(req)) } });
   };
 
   // GET /auth/me/activity
