@@ -4,7 +4,7 @@
 import { Prisma, type PrismaClient } from "@prisma/client";
 import type { IUserRepository, UserActivityStats } from "../interfaces/IUserRepository.js";
 import type { CreateUserData, User } from "../types/user.types.js";
-import { ConflictError } from "../utils/AppError.js";
+import { ConflictError, UnauthorizedError } from "../utils/AppError.js";
 import { effectivePermissions } from "../policies/permissions.js";
 import { projectVisibilityWhere, taskVisibilityWhere } from "./selects.js";
 import type { VisibilityScope } from "../types/project.types.js";
@@ -42,8 +42,13 @@ export class PrismaUserRepository implements IUserRepository {
     return this.db.user.update({ where: { id }, data: { isActive } });
   }
 
-  updatePassword(id: string, passwordHash: string): Promise<User> {
-    return this.db.user.update({ where: { id }, data: { passwordHash, passwordChangedAt: new Date() } });
+  async updatePassword(id: string, passwordHash: string, expectedVersion?: number): Promise<User> {
+    try {
+      return await this.db.user.update({ where: { id, securityVersion: expectedVersion }, data: { passwordHash, passwordChangedAt: new Date(), securityVersion: { increment: 1 } } });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2025") throw new UnauthorizedError("Sign in again to continue.");
+      throw error;
+    }
   }
 
   updateName(id: string, name: string): Promise<User> {

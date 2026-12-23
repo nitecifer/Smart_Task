@@ -22,6 +22,7 @@ declare global {
   namespace Express {
     interface Request {
       userId?: string;
+      securityVersion?: number;
       actor?: Actor;
     }
   }
@@ -36,8 +37,9 @@ export function createRequireAuth(tokens: ITokenService, users: IUserRepository)
 
     let userId: string;
     let issuedAtMs: number;
+    let securityVersion: number;
     try {
-      ({ userId, issuedAtMs } = tokens.verify(token));
+      ({ userId, issuedAtMs, securityVersion } = tokens.verify(token));
     } catch {
       return next(new UnauthorizedError("Session expired or invalid, please log in again"));
     }
@@ -53,10 +55,12 @@ export function createRequireAuth(tokens: ITokenService, users: IUserRepository)
     if (user.passwordChangedAt && issuedAtMs < user.passwordChangedAt.getTime()) {
       return next(new UnauthorizedError("Your password was changed, please log in again"));
     }
+    if (user.securityVersion !== securityVersion) return next(new UnauthorizedError("Your security settings changed. Sign in again."));
 
     // Roles are per organization, so requireOrg sets req.actor (with the role)
     // on routes that work inside an org.
     req.userId = user.id;
+    req.securityVersion = securityVersion;
     next(); // all good -> continue to the route handler
   };
 }

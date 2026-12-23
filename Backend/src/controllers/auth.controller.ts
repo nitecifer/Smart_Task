@@ -18,17 +18,30 @@ import {
   signupSchema,
   updateProfileSchema,
 } from "../validators/auth.validators.js";
-import { AUTH_COOKIE_NAME, authCookieOptions, clearAuthCookieOptions } from "../config/cookie.js";
-import { UnauthorizedError } from "../utils/AppError.js";
+import { AUTH_COOKIE_NAME, authCookieOptions, clearAuthCookieOptions, clearMfaCookieOptions, MFA_COOKIE_NAME, mfaCookieOptions } from "../config/cookie.js";
+import { AppError, UnauthorizedError } from "../utils/AppError.js";
 import { recordLogin } from "../repositories/audit.repository.js";
 import type { ITokenService } from "../interfaces/ITokenService.js";
 import { revokeSession } from "../repositories/session.repository.js";
+import { z } from "zod";
+import { toPublicUser, type User } from "../types/user.types.js";
+import type { TwoFactorService } from "../services/two-factor.service.js";
+
+const verificationCode = z.string().trim().min(1).max(64);
+const password = z.string().min(1).max(128);
+const nonceSchema = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
+
+function authenticated(req: Request) {
+  if (!req.userId || req.securityVersion === undefined) throw new UnauthorizedError();
+  return { id: req.userId, version: req.securityVersion };
+}
 
 export class AuthController {
   constructor(
     private readonly authService: AuthService,
     private readonly passwordReset: PasswordResetService,
     private readonly tokens: ITokenService,
+    private readonly twoFactor: TwoFactorService,
   ) {}
 
   // POST /auth/forgot-password  { email }
@@ -62,11 +75,60 @@ export class AuthController {
   // POST /auth/login  { email, password }
   login = async (req: Request, res: Response) => {
     const input = loginSchema.parse(req.body);
-    const { user, token } = await this.authService.login(input);
+    const result = await this.authService.login(input);
+    if ("challenge" in result) {
+      res.clearCookie(AUTH_COOKIE_NAME, clearAuthCookieOptions);
+      res.cookie(MFA_COOKIE_NAME, result.challenge, mfaCookieOptions);
+      res.status(202).json({ success: true, data: { requiresTwoFactor: true } });
+      return;
+    }
+    const { user, token } = result;
     await recordLogin(user.id);
 
     res.cookie(AUTH_COOKIE_NAME, token, authCookieOptions);
+    res.clearCookie(MFA_COOKIE_NAME, clearMfaCookieOptions);
     res.json({ success: true, data: { user } });
+  };
+
+  private issueSession(res: Response, user: User) {
+    res.cookie(AUTH_COOKIE_NAME, this.tokens.sign({ userId: user.id, securityVersion: user.securityVersion }), authCookieOptions);
+  }
+
+  verifyTwoFactor = async (req: Request, res: Response) => {
+    const challenge = nonceSchema.safeParse(req.cookies?.[MFA_COOKIE_NAME]);
+    if (!challenge.success) throw new AppError(410, "Verification expired. Sign in again.");
+    const { code } = z.object({ code: verificationCode }).parse(req.body);
+    const user = await this.twoFactor.complete(challenge.data, code);
+    await recordLogin(user.id);
+    this.issueSession(res, user);
+    res.clearCookie(MFA_COOKIE_NAME, clearMfaCookieOptions);
+    res.json({ success: true, data: { user: toPublicUser(user) } });
+  };
+
+  twoFactorStatus = async (req: Request, res: Response) => {
+    res.json({ success: true, data: await this.twoFactor.status(authenticated(req).id) });
+  };
+
+  startTwoFactor = async (req: Request, res: Response) => {
+    const { id, version } = authenticated(req);
+    const input = z.object({ password }).parse(req.body);
+    res.json({ success: true, data: await this.twoFactor.start(id, version, input.password) });
+  };
+
+  finishTwoFactor = async (req: Request, res: Response) => {
+    const { id, version } = authenticated(req);
+    const { setup, code } = z.object({ setup: nonceSchema, code: verificationCode }).parse(req.body);
+    const result = await this.twoFactor.finish(id, version, setup, code);
+    this.issueSession(res, result.user);
+    res.json({ success: true, data: { enabled: result.enabled, codes: result.codes } });
+  };
+
+  manageTwoFactor = async (req: Request, res: Response) => {
+    const { id, version } = authenticated(req);
+    const input = z.object({ password, code: verificationCode, operation: z.enum(["regenerate", "disable"]) }).parse(req.body);
+    const result = await this.twoFactor.manage(id, version, input.password, input.code, input.operation === "disable");
+    this.issueSession(res, result.user);
+    res.json({ success: true, data: { enabled: result.enabled, codes: result.codes } });
   };
 
   // POST /auth/logout
@@ -78,6 +140,7 @@ export class AuthController {
       if (expiresAt) await revokeSession(token, expiresAt);
     }
     res.clearCookie(AUTH_COOKIE_NAME, clearAuthCookieOptions);
+    res.clearCookie(MFA_COOKIE_NAME, clearMfaCookieOptions);
     res.json({ success: true, message: "Logged out" });
   };
 
@@ -92,9 +155,9 @@ export class AuthController {
   // POST /auth/change-password  { currentPassword, newPassword }
   // Other devices are signed out; this one gets a fresh cookie.
   changePassword = async (req: Request, res: Response) => {
-    if (!req.userId) throw new UnauthorizedError();
+    const { id, version } = authenticated(req);
     const { currentPassword, newPassword } = changePasswordSchema.parse(req.body);
-    const { user, token } = await this.authService.changePassword(req.userId, currentPassword, newPassword);
+    const { user, token } = await this.authService.changePassword(id, version, currentPassword, newPassword);
     res.cookie(AUTH_COOKIE_NAME, token, authCookieOptions);
     res.json({ success: true, data: { user }, message: "Password changed. Other devices have been signed out." });
   };

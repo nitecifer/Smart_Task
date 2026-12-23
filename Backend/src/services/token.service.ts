@@ -12,7 +12,7 @@ export class JwtTokenService implements ITokenService {
   ) {}
 
   sign(payload: TokenPayload): string {
-    return jwt.sign({ userId: payload.userId, issuedAtMs: Date.now() }, this.secret, {
+    return jwt.sign({ userId: payload.userId, securityVersion: payload.securityVersion, issuedAtMs: Date.now() }, this.secret, {
       expiresIn: this.expiresIn as SignOptions["expiresIn"],
       jwtid: randomUUID(),
     });
@@ -23,6 +23,8 @@ export class JwtTokenService implements ITokenService {
     if (typeof decoded === "string" || typeof decoded.userId !== "string" || typeof decoded.iat !== "number" || typeof decoded.exp !== "number") {
       throw new Error("Malformed token");
     }
-    return { userId: decoded.userId, issuedAt: decoded.iat, issuedAtMs: typeof decoded.issuedAtMs === "number" ? decoded.issuedAtMs : decoded.iat * 1000, expiresAt: decoded.exp };
+    const securityVersion = decoded.securityVersion ?? 0;
+    if (!Number.isSafeInteger(securityVersion) || securityVersion < 0) throw new Error("Malformed token");
+    return { userId: decoded.userId, securityVersion, issuedAt: decoded.iat, issuedAtMs: typeof decoded.issuedAtMs === "number" ? decoded.issuedAtMs : decoded.iat * 1000, expiresAt: decoded.exp };
   }
 }

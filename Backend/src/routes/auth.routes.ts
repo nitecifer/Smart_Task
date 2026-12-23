@@ -7,6 +7,9 @@ import { createLoginRateLimit } from "../middleware/loginRateLimit.js";
 export function createAuthRouter(controller: AuthController, requireAuth: RequestHandler): Router {
   const router = Router();
   const loginRateLimit = createLoginRateLimit({ limit: 5, windowMs: 15 * 60 * 1000 });
+  const securityRateLimit = createLoginRateLimit({ limit: 15, windowMs: 5 * 60 * 1000 });
+
+  router.use((_req, res, next) => { res.set("Cache-Control", "private, no-store"); next(); });
 
   router.post("/signup", controller.signup);
   router.post("/login", loginRateLimit, controller.login);
@@ -17,6 +20,11 @@ export function createAuthRouter(controller: AuthController, requireAuth: Reques
   router.patch("/me", requireAuth, controller.updateMe);
   router.get("/me/activity", requireAuth, controller.activity);
   router.post("/change-password", requireAuth, controller.changePassword);
+  router.get("/2fa", requireAuth, controller.twoFactorStatus);
+  router.post("/2fa/setup", requireAuth, securityRateLimit, controller.startTwoFactor);
+  router.post("/2fa/confirm", requireAuth, controller.finishTwoFactor);
+  router.post("/2fa/manage", requireAuth, securityRateLimit, controller.manageTwoFactor);
+  router.post("/2fa/verify", controller.verifyTwoFactor);
 
   return router;
 }

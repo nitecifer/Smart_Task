@@ -21,7 +21,7 @@ export interface IUserRepository {
    *  Admins on purpose; see OrgService.updateStatus for per-org deactivation. */
   updateStatus(id: string, isActive: boolean): Promise<User>;
   /** Saves a new password hash and records when it changed (ends older sessions). */
-  updatePassword(id: string, passwordHash: string): Promise<User>;
+  updatePassword(id: string, passwordHash: string, expectedVersion?: number): Promise<User>;
   updateName(id: string, name: string): Promise<User>;
   activityStats(id: string): Promise<UserActivityStats>;
 }

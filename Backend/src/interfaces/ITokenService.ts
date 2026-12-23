@@ -1,6 +1,7 @@
 // CONTRACT for "something that can create and verify login tokens".
 export interface TokenPayload {
   userId: string;
+  securityVersion: number;
 }
 
 // What a verified token tells us. issuedAt (seconds since 1970) lets

@@ -15,3 +15,7 @@ export const authCookieOptions: CookieOptions = {
 // To delete a cookie, the options must match how it was set (minus maxAge).
 const { maxAge: _maxAge, ...clearOptions } = authCookieOptions;
 export const clearAuthCookieOptions: CookieOptions = clearOptions;
+
+export const MFA_COOKIE_NAME = "mfa_challenge";
+export const clearMfaCookieOptions: CookieOptions = { ...clearAuthCookieOptions, path: "/auth/2fa/verify" };
+export const mfaCookieOptions: CookieOptions = { ...clearMfaCookieOptions, maxAge: 5 * 60 * 1000 };

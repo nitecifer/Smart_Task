@@ -13,6 +13,8 @@ export interface User {
   passwordHash: string;
   isActive: boolean;
   passwordChangedAt: Date | null;
+  securityVersion: number;
+  twoFactorEnabled: boolean;
   createdAt: Date;
   updatedAt: Date;
 }

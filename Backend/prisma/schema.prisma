@@ -43,11 +43,14 @@ model User {
   // Set when the password changes. Login tokens issued before this are rejected,
   // so a password reset signs the account out everywhere.
   passwordChangedAt DateTime?
+  securityVersion Int @default(0)
+  twoFactorEnabled Boolean @default(false)
   lastLoginAt DateTime?
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
   passwordResets PasswordResetToken[]
+  twoFactor UserTwoFactor?
   orgMemberships OrgMembership[]
   invitesSent    OrgInvite[]     @relation("InviteSender")
   ownedProjects Project[]       @relation("ProjectOwner")
@@ -56,6 +59,23 @@ model User {
   assignedTasks Task[]          @relation("TaskAssignee")
   comments      Comment[]
   taskActivities TaskActivity[]
+}
+
+model UserTwoFactor {
+  userId String @id
+  secret String
+  setupHash String?
+  setupExpiresAt DateTime?
+  setupVersion Int?
+  lastCounter Int @default(-1)
+  recoveryHashes String[] @default([])
+  challengeHash String? @unique
+  challengeExpiresAt DateTime?
+  challengeVersion Int?
+  failures Int @default(0)
+  failureWindowEnds DateTime?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 
 // One "forgot password" link. We store only a SHA-256 hash of the token,

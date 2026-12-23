@@ -18,12 +18,19 @@ Express + TypeScript + PostgreSQL (Prisma) REST API.
 | Method | URL            | Body                        | Success | Errors                  |
 | ------ | -------------- | --------------------------- | ------- | ----------------------- |
 | POST   | `/auth/signup` | `{ name, email, password }` | 201     | 400 invalid, 409 taken  |
-| POST   | `/auth/login`  | `{ email, password }`       | 200     | 400 invalid, 401 wrong  |
+| POST   | `/auth/login`  | `{ email, password }`       | 200 or 202 for 2FA | 400 invalid, 401 wrong |
 | POST   | `/auth/logout` | —                           | 200     |                         |
 | GET    | `/auth/me`     | — (needs cookie)            | 200     | 401 not logged in       |
 
-Login and signup set an HttpOnly cookie named `token` (a JWT). The browser sends it
-back automatically; the frontend must use `credentials: "include"` in `fetch`.
+Signup and completed sign-in set the HttpOnly `token` cookie. A `202` response from login issues an HttpOnly `mfa_challenge` cookie. Send the code to `POST /auth/2fa/verify` with that cookie to finish signing in.
+
+### Two-factor authentication
+
+Apply the Prisma migration with `npx prisma migrate deploy` before rolling out the new API. Set `MFA_ENCRYPTION_KEY` to the same securely stored random 32-byte base64 key on every API instance. Generate it once with `node -e "console.log(require('node:crypto').randomBytes(32).toString('base64'))"`. Back up the key in the secret manager. Replacing it without re-enrollment makes existing authenticator seeds unreadable.
+
+Users enroll under **My account → Security** using a compatible authenticator app. Keep the ten one-time recovery codes offline or in a password manager. Replacing the recovery codes invalidates the old set. Password reset keeps two-factor authentication enabled. A user who loses both the authenticator and all recovery codes cannot use self-service recovery.
+
+The API stores encrypted authenticator seeds and hashes of recovery codes. A sign-in challenge expires after five minutes. Failed factor attempts are limited per account in the database. Enrollment, recovery-code replacement, and disablement invalidate other sessions.
 
 ## Architecture (layered, SOLID)
 

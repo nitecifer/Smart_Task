@@ -15,6 +15,7 @@ import { PrismaOrgRepository } from "./repositories/org.repository.js";
 import { BcryptPasswordHasher } from "./services/password-hasher.service.js";
 import { JwtTokenService } from "./services/token.service.js";
 import { AuthService } from "./services/auth.service.js";
+import { TwoFactorService } from "./services/two-factor.service.js";
 import { ProjectService } from "./services/project.service.js";
 import { TaskService } from "./services/task.service.js";
 import { CommentService } from "./services/comment.service.js";
@@ -47,7 +48,8 @@ export const emailService: IEmailService = env.SMTP
   : new ConsoleEmailService();
 
 // Business services
-const authService = new AuthService(userRepository, passwordHasher, tokenService);
+const twoFactorService = new TwoFactorService(prisma, passwordHasher);
+const authService = new AuthService(userRepository, passwordHasher, tokenService, twoFactorService);
 const projectService = new ProjectService(projectRepository, userRepository, taskRepository, orgRepository, emailService, env.CLIENT_URL);
 export const taskService = new TaskService(taskRepository, projectRepository);
 const commentService = new CommentService(commentRepository, taskService);
@@ -61,7 +63,7 @@ const passwordResetService = new PasswordResetService(
 );
 
 // HTTP layer
-export const authController = new AuthController(authService, passwordResetService, tokenService);
+export const authController = new AuthController(authService, passwordResetService, tokenService, twoFactorService);
 export const projectController = new ProjectController(projectService);
 export const taskController = new TaskController(taskService, commentService, new DashboardRepository(prisma));
 export const orgController = new OrgController(orgService);
